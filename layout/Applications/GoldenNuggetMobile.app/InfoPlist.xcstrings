@@ -1,78 +1,150 @@
 {
-  "sourceLanguage" : "en",
-  "strings" : {
-    "NSLocalNetworkUsageDescription" : {
-      "comment" : "Why the app publishes a pairing service on the local network. Shown in Settings > Privacy > Local Network.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoldenNugget publishes an iOS 27 wireless pairing service on the local network so this iPhone can pair with itself and generate its own pairing file without a computer."
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "comment": "Why the app publishes a pairing service on the local network. Shown in Settings > Privacy > Local Network.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget publishes an iOS 27 wireless pairing service on the local network so this iPhone can pair with itself and generate its own pairing file without a computer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 在本地网络发布 iOS 27 无线配对服务，让这台 iPhone 无需电脑即可与自身配对并生成配对文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 在區域網路發佈 iOS 27 無線配對服務，讓這台 iPhone 無須電腦即可與自身配對並產生配對檔案。"
           }
         }
       }
     },
-    "NSPhotoLibraryAddUsageDescription" : {
-      "comment" : "Why the app adds photos and videos to the library. Shown in Settings > Privacy > Photos.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoldenNugget restores your backed-up photos and videos into the photo library."
+    "NSPhotoLibraryAddUsageDescription": {
+      "comment": "Why the app adds photos and videos to the library. Shown in Settings > Privacy > Photos.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget restores your backed-up photos and videos into the photo library."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 将备份的照片和视频恢复到照片图库。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 將備份的照片與影片還原至照片圖庫。"
           }
         }
       }
     },
-    "NSPhotoLibraryUsageDescription" : {
-      "comment" : "Why the app reads the photo library. Shown in Settings > Privacy > Photos.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoldenNugget backs up your photos and videos into this app's container so they can be restored after a reset."
+    "NSPhotoLibraryUsageDescription": {
+      "comment": "Why the app reads the photo library. Shown in Settings > Privacy > Photos.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget backs up your photos and videos into this app's container so they can be restored after a reset."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 将照片和视频备份到此 App 的容器中，以便在重置后恢复。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 將照片與影片備份至此 App 的容器中，以便在重設後還原。"
           }
         }
       }
     },
-    "UTTypeDescription" : {
-      "comment" : "The human-readable name of the .mobiledevicepairing document type.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mobile Device Pairing File"
+    "UTTypeDescription": {
+      "comment": "The human-readable name of the .mobiledevicepairing document type.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mobile Device Pairing File"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动设备配对文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "行動裝置配對檔案"
           }
         }
       }
     },
-    "NSLocationAlwaysAndWhenInUseUsageDescription" : {
-      "comment" : "Why Always location is requested. Shown in Settings > Privacy & Security > Location Services.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoldenNugget uses background location events to keep a tweak apply running after you leave the app. Your location is not stored or sent anywhere."
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "comment": "Why Always location is requested. Shown in Settings > Privacy & Security > Location Services.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget uses background location events to keep a tweak apply running after you leave the app. Your location is not stored or sent anywhere."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 使用后台定位事件，在你离开 App 后继续应用调整项。你的位置不会被保存或发送到任何地方。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 使用背景定位事件，在你離開 App 後繼續套用調整項。你的位置不會被儲存或傳送到任何地方。"
           }
         }
       }
     },
-    "NSLocationWhenInUseUsageDescription" : {
-      "comment" : "Why location is used while the app is active. Shown in Settings > Privacy & Security > Location Services.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GoldenNugget uses background location events only to keep a tweak apply running after you leave the app. Your location is not stored or sent anywhere."
+    "NSLocationWhenInUseUsageDescription": {
+      "comment": "Why location is used while the app is active. Shown in Settings > Privacy & Security > Location Services.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget uses background location events only to keep a tweak apply running after you leave the app. Your location is not stored or sent anywhere."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 仅使用后台定位事件，在你离开 App 后继续应用调整项。你的位置不会被保存或发送到任何地方。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget 僅使用背景定位事件，在你離開 App 後繼續套用調整項。你的位置不會被儲存或傳送到任何地方。"
           }
         }
       }
     }
   },
-  "version" : "1.0"
+  "version": "1.0"
 }
