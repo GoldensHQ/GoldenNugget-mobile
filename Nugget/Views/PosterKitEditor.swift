@@ -47,7 +47,7 @@ struct PosterKitEditorRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle(isOn: toggleBinding) {
-                TweakRowLabel(title: spec.title, id: spec.id, detail: spec.detail)
+                TweakRowLabel(title: spec.localizedTitle, id: spec.id, detail: spec.localizedDetail)
             }
             if let safetyWarning { NativeSafetyNote(safetyWarning) }
             Button {
@@ -56,16 +56,16 @@ struct PosterKitEditorRow: View {
                 Text("Edit fields… (\(selectedCount) selected)")
             }
             .disabled(!selection.isOn(spec))
-            TweakRowCaption(id: spec.id, detail: spec.warning)
+            TweakRowCaption(id: spec.id, detail: spec.localizedWarning)
         }
         .sheet(isPresented: $showEditor) {
             PosterKitEditorView(spec: spec, selection: $selection)
         }
-        .alert(spec.title, isPresented: $showWarning) {
+        .alert(spec.localizedTitle, isPresented: $showWarning) {
             Button("Cancel", role: .cancel) {}
             Button("Continue anyway", role: .destructive) { selection.setOn(true, for: spec) }
         } message: {
-            Text(spec.warning ?? "")
+            Text(spec.localizedWarning ?? "")
         }
     }
 
@@ -98,23 +98,23 @@ struct PosterKitEditorView: View {
             Form {
                 Section {
                     Toggle(isOn: masterBinding) {
-                        Text(spec.title)
+                        Text(spec.localizedTitle)
                     }
-                    if let warning = spec.warning { NativeNote(warning) }
+                    if let warning = spec.localizedWarning { NativeNote(warning) }
                 }
                 Section(String(localized: "Wallpaper presets")) {
                     ForEach(PosterKitOptions.presets.keys.sorted(), id: \.self) { name in
                         Button {
                             applyPreset(name)
                         } label: {
-                            Text(name)
+                            Text(LocalizedStringKey(name))
                         }
                     }
                 }
                 iconTintSection
                 fieldSections
             }
-            .navigationTitle(spec.title)
+            .navigationTitle(spec.localizedTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -156,7 +156,7 @@ struct PosterKitEditorView: View {
     /// The field cards, grouped by archive group like the reference's page.
     private var fieldSections: some View {
         ForEach(groupNames, id: \.self) { group in
-            Section(group) {
+            Section(LocalizedStringKey(group)) {
                 ForEach(PosterKitOptions.all.filter { $0.group == group }, id: \.key) { field in
                     fieldRow(FieldEditorState(field: field, used: fields()[field.key] != nil))
                 }
@@ -175,7 +175,7 @@ struct PosterKitEditorView: View {
         let field = state.field
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(field.title)
+                Text(LocalizedStringKey(field.title))
                 Spacer()
                 Toggle(String(localized: "Use"), isOn: useBinding(field))
                     .labelsHidden()
@@ -223,7 +223,7 @@ struct PosterKitEditorView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
         case .double, .int:
-            TextField(field.title, text: Binding(get: {
+            TextField(LocalizedStringKey(field.title), text: Binding(get: {
                 (fields()[field.key] ?? field.defaultValue).display
             }, set: { raw in
                 var fields = fields()
@@ -242,10 +242,10 @@ struct PosterKitEditorView: View {
                             .tag(TweakValue.string(font))
                     }
                 } label: {
-                    Text(field.title)
+                    Text(LocalizedStringKey(field.title))
                 }
             } else {
-                TextField(field.title, text: stringBinding(field))
+                TextField(LocalizedStringKey(field.title), text: stringBinding(field))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
@@ -308,12 +308,12 @@ struct WallpaperPreferencesEditorRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle(isOn: Binding(get: { selection.isOn(spec) },
                                  set: { selection.setOn($0, for: spec) })) {
-                TweakRowLabel(title: spec.title, id: spec.id, detail: spec.detail)
+                TweakRowLabel(title: spec.localizedTitle, id: spec.id, detail: spec.localizedDetail)
             }
             if let safetyWarning { NativeSafetyNote(safetyWarning) }
             Button(String(localized: "Edit values…")) { showEditor = true }
                 .disabled(!selection.isOn(spec))
-            TweakRowCaption(id: spec.id, detail: spec.warning)
+            TweakRowCaption(id: spec.id, detail: spec.localizedWarning)
         }
         .sheet(isPresented: $showEditor) {
             WallpaperPreferencesEditorView(spec: spec, selection: $selection)
@@ -366,17 +366,17 @@ struct WallpaperPreferencesEditorView: View {
                 Section {
                     Toggle(isOn: Binding(get: { selection.isOn(spec) },
                                          set: { selection.setOn($0, for: spec) })) {
-                        Text(spec.title)
+                        Text(spec.localizedTitle)
                     }
-                    if let warning = spec.warning { NativeNote(warning) }
+                    if let warning = spec.localizedWarning { NativeNote(warning) }
                 }
-                Section(spec.title) {
+                Section(spec.localizedTitle) {
                     ForEach(WallpaperDictionaryFields.all, id: \.key) { field in
                         wallpaperFieldRow(field)
                     }
                 }
             }
-            .navigationTitle(spec.title)
+            .navigationTitle(spec.localizedTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -389,7 +389,7 @@ struct WallpaperPreferencesEditorView: View {
     @ViewBuilder
     private func wallpaperFieldRow(_ field: WallpaperDictionaryFields.Field) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(field.title)
+            Text(LocalizedStringKey(field.title))
             switch field.defaultValue {
             case .bool:
                 Picker(selection: fieldBinding(field)) {
@@ -401,7 +401,7 @@ struct WallpaperPreferencesEditorView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             case .int, .double:
-                TextField(field.title, text: Binding(get: {
+                TextField(LocalizedStringKey(field.title), text: Binding(get: {
                     (fields()[field.key] ?? field.defaultValue).display
                 }, set: { raw in
                     var fields = fields()
