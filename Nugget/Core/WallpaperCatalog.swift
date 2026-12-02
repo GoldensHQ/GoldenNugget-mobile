@@ -86,10 +86,8 @@ enum WallpaperCategory: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// What the dropdown shows. The label and the file's own category name are the
-    /// same string in the reference's mapping, so there is nothing to translate;
-    /// `label` exists so both pickers in the view read the same way.
-    var label: String { rawValue }
+    /// Localize the dropdown label while preserving the API category value.
+    var label: String { NSLocalizedString(rawValue, comment: "") }
 
     /// The file name behind the label, from the reference's mapping.
     var fileName: String {

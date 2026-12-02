@@ -148,7 +148,7 @@ def literal_chain(text: str, start: int) -> tuple[str, int] | None:
                 probe += 1
             following = read_literal(text, probe)
             if following is None:
-                break
+                return None
             chunk, index = following
             value += chunk
         else:
@@ -169,6 +169,21 @@ def component_keys() -> set[str]:
                         keys.add(key)
         for match in SECTION_KEYS.finditer(text):
             keys.add(match.group(1))
+        # Registry text is passed through TweakSpec's localized presentation
+        # properties. Its IDs, paths and stored values remain source data.
+        if path.name.startswith("TweakCatalog"):
+            for match in re.finditer(r"\b(?:title|detail|warning|unavailableReason|information)\s*:\s*", text):
+                parsed = literal_chain(text, match.end())
+                if parsed is not None and parsed[0]:
+                    keys.add(parsed[0])
+            for section in re.findall(r"enum (?:TweakSection|DaemonSection)[^{]*\{(.*?)\n\}", text, re.S):
+                keys.update(re.findall(r'case\s+\w+\s*=\s*"([^"\n]+)"', section))
+        if path.name == "PosterKitOptions.swift":
+            for match in re.finditer(r"\b(?:title|group)\s*:\s*", text):
+                parsed = literal_chain(text, match.end())
+                if parsed is not None and parsed[0]:
+                    keys.add(parsed[0])
+            keys.update(re.findall(r'^\s*"([^"\n]+)"\s*:\s*\[', text, re.M))
     return keys
 
 
