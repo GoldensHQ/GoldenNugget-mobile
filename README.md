@@ -12,6 +12,13 @@ Make sure you have installed the [requirements](#requirements) if you are on Win
 
 > [!WARNING]
 >  **I AM NOT RESPONSIBLE IN ANY DATA LOSS OR BOOTLOOPS, IF SOMETHING GOES OFF ITS YOUR FAULT**
+
+## AltStore / SideStore
+
+Source: `https://goldenshq.github.io/apps.json`  
+
+Publishing a GitHub Release with `GoldenNuggetMobile.ipa` runs **Sync AltStore source** and updates that JSON. Set repo secret `GOLDENSHQ_PAGES_TOKEN` (PAT with `contents:write` on `GoldensHQ/goldenshq.github.io`). Manual: `scripts/sync-altsource-from-release.sh [tag]`.
+
 ## Discord server
 Wanted support? join our [Discord Server][server].
 

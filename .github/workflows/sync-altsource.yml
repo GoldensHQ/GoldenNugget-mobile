@@ -1,0 +1,46 @@
+name: Sync AltStore source
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (empty = latest)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Sync AltStore source from release
+        env:
+          # Public release metadata via GITHUB_TOKEN; Pages push via PAT.
+          GH_TOKEN: ${{ secrets.GOLDENSHQ_PAGES_TOKEN || github.token }}
+          PAGES_TOKEN: ${{ secrets.GOLDENSHQ_PAGES_TOKEN }}
+          GIT_AUTHOR_NAME: kik4311
+          GIT_AUTHOR_EMAIL: 310088924+kik4311@users.noreply.github.com
+          GIT_COMMITTER_NAME: kik4311
+          GIT_COMMITTER_EMAIL: 310088924+kik4311@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          if [ -z "${PAGES_TOKEN:-}" ]; then
+            echo "::error::Set repo secret GOLDENSHQ_PAGES_TOKEN (PAT with contents:write on GoldensHQ/goldenshq.github.io)."
+            exit 1
+          fi
+          export GH_TOKEN="$PAGES_TOKEN"
+          chmod +x scripts/sync-altsource-from-release.sh
+          TAG="${{ inputs.tag || github.event.release.tag_name || '' }}"
+          if [ -n "$TAG" ]; then
+            scripts/sync-altsource-from-release.sh "$TAG"
+          else
+            scripts/sync-altsource-from-release.sh
+          fi
