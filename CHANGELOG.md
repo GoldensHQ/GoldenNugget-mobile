@@ -78,9 +78,20 @@ fixes.
   (`ProtectiveBackup.requireFreeSpace`), the same static minimum
   (`MIN_FREE_DISK_GB = 5.0`) desktop enforces. The check no longer demands
   the device's whole used capacity — a 256 GB phone with 200 GB of apps was
-  rejected although the selective backup only needs tens of GB; real
-  exhaustion stays covered by the device's own verdict
-  (`DLPurgeDiskSpace` → `MBErrorDomain/105`).
+  rejected although the selective backup only needs tens of GB. Real
+  exhaustion stays covered by the write path: a genuine ENOSPC during the
+  stream comes back from `write_chunk`/`close_file` with its errno instead of
+  truncating a payload (see the capacity answer below).
+- Selective backups answer the device's free-space check with the backup
+  volume's **capacity**, not its free bytes (issue #18). `BackupAgent2`
+  compares its whole *planned* upload — every file it would send, plus
+  128 MiB — against the number returned by `DLMessageGetFreeDiskSpace`, and a
+  same-device backup plans data that already occupies that volume: on an iPad
+  with 207 GB free the plan was 208.3 GiB against 193.2 GiB free, so the run
+  was refused with `MBErrorDomain/105` although the keep-filter writes a few
+  hundred MB. Capacity is a real ceiling (the plan is a subset of what the
+  volume already holds), the write stays bounded by the keep-filter and the
+  5 GB preflight, and the app log now names both numbers when it answers.
 - Siri AI eligibility archives are verified against the desktop's sha256
   table before they are staged. A damaged embedded archive is skipped with a
   clear reason instead of reaching the device half-blind.

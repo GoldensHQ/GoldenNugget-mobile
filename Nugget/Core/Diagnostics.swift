@@ -136,6 +136,19 @@ enum Diagnostics {
                                                  domain: "com.apple.mobile.backup")
     }
 
+    /// Disable the device's backup encryption (sets WillEncrypt = false).
+    ///
+    /// Requires the current backup password when encryption is on; pass it in
+    /// `oldPassword`. Pass `nil`/empty only when encryption is already off.
+    /// Uses the mobilebackup2 ChangePassword channel — no computer needed.
+    static func disableBackupEncryption(oldPassword: String?) async throws {
+        guard let gateway = Minimuxer.shared().ideviceGateway else {
+            throw GoldenNuggetError("No device gateway available.")
+        }
+        try await gateway.changeBackupPassword(oldPassword: oldPassword, newPassword: nil)
+        AppLog.write("backup encryption: disabled (WillEncrypt should now be false)")
+    }
+
     /// Fail fast when the device would hand us an encrypted Manifest.db.
     static func preflightBackupEncryption() async throws {
         switch await backupEncryptionEnabled() {
@@ -146,8 +159,19 @@ enum Diagnostics {
                 GoldenNugget's premise is a plaintext Manifest.db: prune and inject rewrite it \
                 through bare sqlite3, and the vendored Rust library has no encrypt/keybag handling \
                 at all (pymobiledevice3's path decrypts first, prunes, then re-encrypts).
-                Turn "Encrypt local backup" off in Settings → [your name] → iCloud → Device \
-                Backup, or clear it on the device page in Finder/iTunes, then run again.
+                This is NOT the iCloud backup toggle — turning off iCloud Backup does not change it.
+                "Encrypt local backup" is the password-protected backup set from a computer
+                (Finder / Apple Devices / iTunes), or one left on the device.
+
+                To disable it without a computer (iOS 11 or later):
+                  Settings → General → Transfer or Reset [Device] → Reset → Reset All Settings
+                Enter your device passcode, then confirm. This resets settings (brightness,
+                wallpaper, Wi-Fi passwords, Apple Pay, Home Screen layout) but does NOT delete
+                your photos, apps or other data; it only removes the encrypted-backup password,
+                so future backups are unencrypted. You will need to set those settings again.
+
+                If you know the backup password, you can instead connect to a Mac/PC,
+                uncheck "Encrypt local backup" in Finder / Apple Devices / iTunes and enter it.
                 """)
         case .some(false):
             AppLog.write("preflight: encrypted local backup = OFF (plaintext Manifest.db, "

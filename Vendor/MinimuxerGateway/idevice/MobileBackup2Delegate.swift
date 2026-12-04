@@ -166,16 +166,27 @@ public final class MobileBackup2BackupContext: @unchecked Sendable {
         return line
     }
 
-    /// Log the disk-space answer once, so the value the device acted on is not a
-    /// mystery when a run dies mid-transfer.
-    func reportDiskSpaceOnce(_ bytes: UInt64) {
+    /// Log the disk-space answer once, with the volume numbers behind it, so the
+    /// value the device acted on is not a mystery when a run dies mid-transfer.
+    ///
+    /// `free`/`total` are only passed for a selective run, where the answer is
+    /// deliberately not the free space (see `mb2_get_free_disk_space`); the line
+    /// then has to say so, or "the app claims 476 GB free on a full disk" reads
+    /// like a bug in the log itself.
+    func reportDiskSpaceOnce(_ bytes: UInt64, free: UInt64? = nil, total: UInt64? = nil) {
         errorLock.lock()
         let first = !reportedDiskSpace
         reportedDiskSpace = true
         errorLock.unlock()
         guard first else { return }
-        reportEvent(String(format: "host free space reported to the device: %.2f GB",
-                           Double(bytes) / 1_073_741_824.0))
+        var line = String(format: "host free space reported to the device: %.2f GB",
+                          Double(bytes) / 1_073_741_824.0)
+        if let free, let total {
+            line += String(format: " (volume free %.2f GB of %.2f GB — selective backup reports "
+                + "the volume's capacity, not its free bytes)",
+                Double(free) / 1_073_741_824.0, Double(total) / 1_073_741_824.0)
+        }
+        reportEvent(line)
     }
 
     public init(
@@ -463,11 +474,41 @@ private func mb2_get_free_disk_space(
     // room that may not exist; when the volume filled, the writes below failed
     // and the payload silently went missing while the device kept streaming.
     let url = URL(fileURLWithPath: NSHomeDirectory())
-    let capacity = (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-        .volumeAvailableCapacityForImportantUsage
-    let bytes = capacity.flatMap { $0 > 0 ? UInt64($0) : nil } ?? (UInt64(1) << 40)
-    c.reportDiskSpaceOnce(bytes)
-    return bytes
+    let values = try? url.resourceValues(forKeys: [
+        .volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey,
+    ])
+    let free = values?.volumeAvailableCapacityForImportantUsage
+        .flatMap { $0 > 0 ? UInt64($0) : nil } ?? (UInt64(1) << 40)
+
+    // A selective run (any caller that installed `shouldPreserve`) answers with
+    // the volume's *capacity*, not its free bytes.
+    //
+    // `BackupAgent2` compares its whole planned upload — plus 128 MiB — against
+    // this number and refuses with `MBErrorDomain/105` before streaming a single
+    // file when the plan does not fit.  On a same-device backup the plan is data
+    // that already occupies this very volume (the device sends its live tree to
+    // an app container on its own disk), so a plan larger than free space is
+    // normal, not an out-of-space condition: the mid-stream filter drains most
+    // of it and only the keep-set is ever written.  Reporting free space makes
+    // the device refuse a backup that would have written a few hundred MB —
+    // issue #18: 208.3 GiB planned against 193.2 GiB free on a 512 GB iPad with
+    // 15.1 GiB of "missing" room.
+    //
+    // Capacity is the honest ceiling for that answer: the plan is a subset of
+    // what the volume already holds, so `plan <= used < capacity` and the check
+    // passes — while still being far below the old 1 TiB fiction.  What bounds
+    // the write is the filter and the 5 GB preflight; a genuine ENOSPC during
+    // the stream is reported by `mb2_write_chunk`/`mb2_close_file` (which now
+    // carry the errno) instead of silently truncating a payload.
+    guard c.shouldPreserve != nil else {
+        c.reportDiskSpaceOnce(free, free: free, total: nil)
+        return free
+    }
+    let total = values?.volumeTotalCapacity
+        .flatMap { $0 > 0 ? UInt64($0) : nil }
+    let answer = max(free, total ?? 0)
+    c.reportDiskSpaceOnce(answer, free: free, total: total)
+    return answer
 }
 
 private func mb2_open_file_read(

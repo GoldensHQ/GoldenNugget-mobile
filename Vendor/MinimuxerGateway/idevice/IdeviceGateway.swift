@@ -3473,13 +3473,61 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI {
             // arrived as "0 of 0 offered, the container was never named" and the
             // app blamed its own keep-filter, factory info and filter for a
             // failure that is entirely about free space on the backup volume.
-            if let refusal = Self.backupRefusal(dict, backupRoot: backupRoot) {
+            if let refusal = Self.backupRefusal(dict, backupRoot: backupRoot,
+                                                selective: shouldPreserve != nil) {
                 delegateLog?("device refused the backup: \(refusal)")
                 throw IdeviceGatewayError(.serviceError, reason: "The device refused the backup: "
                     + refusal)
             }
             verboseLog("[IdeviceGateway] syncBackupBackup() mobilebackup2_backup completed")
             return dict
+        }
+    }
+
+    /// Change (or remove) the device's backup-encryption password.
+    ///
+    /// `oldPassword` is the current password (required when encryption is on);
+    /// pass `nil`/empty when enabling encryption for the first time. `newPassword`
+    /// is the password to set; pass `nil`/empty to disable encryption entirely.
+    /// The device does the work over the mobilebackup2 channel; the host only
+    /// supplies a scratch directory for the DeviceLink session.
+    private func syncChangeBackupPassword(
+        backupRoot: String,
+        oldPassword: String?,
+        newPassword: String?
+    ) throws {
+        debugLog("[IdeviceGateway] syncChangeBackupPassword() called")
+        return try performWithService(
+            connect: mobilebackup2_connect_rsd,
+            cleanup: mobilebackup2_client_free,
+            serviceName: "mobilebackup2"
+        ) { client in
+            let ctx = MobileBackup2BackupContext(
+                onProgress: nil,
+                shouldPreserve: nil,
+                onEvent: nil,
+                backupRoot: backupRoot
+            )
+            var delegate = makeRestoreDelegate(context: ctx)
+            defer { withExtendedLifetime(ctx) {} }
+
+            let rootC = strdup(backupRoot)
+            defer { free(rootC) }
+            let oldC = (oldPassword?.isEmpty == false) ? strdup(oldPassword!) : nil
+            let newC = (newPassword?.isEmpty == false) ? strdup(newPassword!) : nil
+            defer {
+                if let p = oldC { free(p) }
+                if let p = newC { free(p) }
+            }
+
+            let err = mobilebackup2_change_password(client, rootC, oldC, newC, &delegate)
+            if let err = err {
+                let msg = self.getErrorMessage(from: err)
+                debugLog("[IdeviceGateway] syncChangeBackupPassword() failed: \(msg)")
+                defer { idevice_error_free(err) }
+                throw IdeviceGatewayError(.serviceError, reason: "Change backup password failed, error: (\(msg))")
+            }
+            debugLog("[IdeviceGateway] syncChangeBackupPassword() completed")
         }
     }
 
@@ -3496,13 +3544,28 @@ public final class IdeviceGateway: BaseDeviceGateway, DeviceGatewayAPI {
     /// (`DLMessageGetFreeDiskSpace`), asks for a purge (`DLMessagePurgeDiskSpace`)
     /// and then refuses. No container, factory-info entry or keep-filter is at
     /// fault, so the message must not read like one.
-    static func backupRefusal(_ response: [String: Any], backupRoot: String) -> String? {
+    ///
+    /// `selective` is the run's own `shouldPreserve != nil`: those runs answer
+    /// `DLMessageGetFreeDiskSpace` with the volume's total capacity instead of
+    /// its free bytes (see `mb2_get_free_disk_space`), so 105 means something
+    /// different for them — and the advice has to be different too.
+    static func backupRefusal(_ response: [String: Any], backupRoot: String,
+                              selective: Bool = false) -> String? {
         let code = (response["ErrorCode"] as? NSNumber)?.intValue ?? 0
         guard code != 0 else { return nil }
         let description = (response["ErrorDescription"] as? String)
             ?? (response["Error"] as? String)
             ?? "the device gave no description"
         if code == 105 {
+            if selective {
+                return "MBErrorDomain/105 — the device's planned upload does not fit the "
+                    + "volume even by its total capacity. A selective run reports the volume's "
+                    + "capacity, not its free bytes (the keep-filter drains almost all of the "
+                    + "plan), so this is not the usual 'free up space in the app's container' "
+                    + "case: the plan is as large as the volume itself, or this run did not "
+                    + "install its keep-filter. Backup root \(backupRoot). Device text: "
+                    + description
+            }
             return "MBErrorDomain/105 — not enough free space for the backup it planned. "
                 + "The backup root \(backupRoot) is on the same volume as the device's own data, "
                 + "and the device needs its whole planned upload plus 128 MiB free before it will "
@@ -3782,6 +3845,28 @@ extension IdeviceGateway {
                 shouldPreserve: shouldPreserve,
                 onProgress: onProgress,
                 delegateLog: delegateLog
+            )
+        }
+    }
+
+    /// Enable, change or disable the device's backup-encryption password.
+    ///
+    /// - `oldPassword`: current password (required when encryption is on);
+    ///   pass `nil`/empty to enable encryption for the first time.
+    /// - `newPassword`: password to set; pass `nil`/empty to disable encryption.
+    public func changeBackupPassword(
+        oldPassword: String?,
+        newPassword: String?
+    ) async throws {
+        try await withFFIDispatch {
+            let root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gn-change-backup-pw").path
+            try? FileManager.default.createDirectory(atPath: root,
+                                                    withIntermediateDirectories: true)
+            try self.syncChangeBackupPassword(
+                backupRoot: root,
+                oldPassword: oldPassword,
+                newPassword: newPassword
             )
         }
     }

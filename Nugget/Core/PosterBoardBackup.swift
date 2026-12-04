@@ -174,21 +174,22 @@ enum PosterBoardBackup {
         // and they are right here.
         guard counter.posterBoardKept > 0 else {
             // `0 of 0` and `0 of N` are different failures wearing one message.
-            // Nothing offered means the device refused before it named a single
-            // payload — no filter, factory-info entry or container name is
-            // involved — and the most common cause is the free-space refusal
-            // (MBErrorDomain/105): the device compares its whole *planned* upload
-            // against the free space the host reports for the backup volume and
-            // refuses to start when that volume cannot hold it, even though this
-            // fetch keeps a few hundred MB. That number is the one fact that
-            // separates the two, so it belongs in the error.
+            // Nothing offered means the device ended the session before it named
+            // a single payload — no filter, factory-info entry or container name
+            // is involved. The free-space refusal (MBErrorDomain/105) used to be
+            // the common cause of that, but it arrives as its own error long
+            // before this guard: a selective run reports the volume's *capacity*
+            // to the device's plan check, so the plan no longer has to fit the
+            // free bytes. The number still belongs in the error as the room the
+            // run really had, which is what separates "nearly full volume" from
+            // "the session was refused for another reason".
             let nothingOffered = counter.total == 0
                 ? " The device offered NOTHING at all (0 of 0), so the filter never saw a name: "
-                    + "this is the device refusing the session, not rejecting payloads. Host free "
-                    + "space on the backup volume: \(ProtectiveBackup.freeSpaceDescription()) — a "
-                    + "planned upload larger than that is refused with MBErrorDomain/105 after "
-                    + "DLMessagePurgeDiskSpace, and free space in this app's own container is the "
-                    + "fix."
+                    + "this is the device ending the session, not rejecting payloads. Host free "
+                    + "space on the backup volume: \(ProtectiveBackup.freeSpaceDescription()). A "
+                    + "free-space refusal would have raised MBErrorDomain/105 with the device's "
+                    + "own text instead (selective runs report that volume's capacity, not its "
+                    + "free bytes)."
                 : ""
             throw GoldenNuggetError(
                 "The device uploaded nothing for \(PosterBoard.bundleID): \(counter.kept) of "

@@ -153,12 +153,12 @@ enum ProtectiveBackup {
                 //                of what the device actually called its domains.
                 let cause = trace.total == 0
                     ? "the host keep-filter callback was never called, so the device streamed "
-                        + "nothing to judge — the filter is not the problem. The device refused "
+                        + "nothing to judge — the filter is not the problem. The device ended "
                         + "the session before naming a payload; host free space on the backup "
-                        + "volume: \(Self.freeSpaceDescription()). A planned upload larger than "
-                        + "that, even one this filter would have drained, is refused with "
-                        + "MBErrorDomain/105 after DLMessagePurgeDiskSpace — the device measures "
-                        + "what it would send against the volume the backup root lives on."
+                        + "volume: \(Self.freeSpaceDescription()) (a selective run reports that "
+                        + "volume's *capacity* to the device, so free space is not what refuses "
+                        + "it — an MBErrorDomain/105 would have been raised above with the "
+                        + "device's own text)."
                     : "the keep-filter rejected all \(trace.total) name(s) the device used"
                 AppLog.write("protective backup kept 0 of \(trace.total) file(s) — \(cause)")
                 AppLog.write("domains: \(trace.domainSummary())")
@@ -203,11 +203,13 @@ enum ProtectiveBackup {
     /// static floor is enforced before a device backup — demanding the device's
     /// whole used capacity reflected nothing (the protective backup is
     /// selective and photos ride AFC), so real exhaustion stays covered by the
-    /// honest free-space reporting to the device and its own verdict
-    /// (`DLPurgeDiskSpace` → `MBErrorDomain/105`), which raises with concrete
-    /// numbers. The floor exists because a full disk mid-backup corrupts the
-    /// snapshot *and* the apply flow with it; failing before anything is
-    /// written is the cheap outcome.
+    /// write path: a selective run tells the device the volume's *capacity*
+    /// rather than its free bytes (`mb2_get_free_disk_space`), and an ENOSPC
+    /// during the stream comes back as a `write_chunk`/`close_file` delegate
+    /// error carrying the errno, not as a silently truncated payload. The floor
+    /// exists because a full disk mid-backup corrupts the snapshot *and* the
+    /// apply flow with it; failing before anything is written is the cheap
+    /// outcome.
     static func requireFreeSpace(at root: URL) throws {
         // `attributesOfFileSystem(forPath:)` needs a path that exists, and the
         // roots handed here do not yet: the fetch and the pull both call this
@@ -239,11 +241,13 @@ enum ProtectiveBackup {
         }
     }
 
-    /// The device's own free-space check measures this exact number, so every
-    /// "the device offered nothing" message quotes it: with `MBErrorDomain/105`
-    /// that figure is the whole explanation, and without it the same message
-    /// sends the reader after the keep-filter. `ApplyPreview.freeBytes` is the
-    /// apply preview's reading of the same volume, so the two can never disagree.
+    /// Free space on the volume the backup root lives on, as one printable line.
+    ///
+    /// A selective run answers the device's free-space check with this volume's
+    /// *capacity*, not these bytes (`mb2_get_free_disk_space`) — but the number
+    /// still belongs in the zero-offer messages as the room the run really had.
+    /// `ApplyPreview.freeBytes` is the apply preview's reading of the same
+    /// volume, so the two can never disagree.
     static func freeSpaceDescription() -> String {
         guard let bytes = ApplyPreview.freeBytes else { return "unreadable" }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)

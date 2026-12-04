@@ -50,6 +50,11 @@ struct SettingsView: View {
     @State private var historyMode = "all"
     @State private var historyResult = "all"
 
+    /// Backup-encryption disable prompt.
+    @State private var showDisableEncryption = false
+    @State private var backupPassword = ""
+    @State private var disableEncryptionStatus = ""
+
     /// Sizes and existence of the two files a report is built from.
     private struct LogSizes: Equatable {
         var appBytes: UInt64 = 0
@@ -72,6 +77,7 @@ struct SettingsView: View {
             BackgroundKeepaliveSection()
             logsSection
             applySection
+            backupEncryptionSection
             historySection
             developmentSection
         }
@@ -279,6 +285,42 @@ struct SettingsView: View {
             String(localized: "2. ManagedPreferencesDomain/mobile/com.apple.purplebuddy.plist, setup marked done."),
             String(localized: "The device's existing cloud configuration is not merged in (reading it needs a lockdown service this port has no path for), and no keybag certificate is generated."),
         ].joined(separator: "\n")
+    }
+
+    // MARK: - Backup encryption
+
+    private var backupEncryptionSection: some View {
+        Section("Backup encryption") {
+            Button("Disable encrypted backup") {
+                showDisableEncryption = true
+            }
+            .disabled(InFlightCall.shared.isRunActive)
+            if !disableEncryptionStatus.isEmpty {
+                Text(disableEncryptionStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            NativeNote("Removes the backup password so future backups are unencrypted. Requires the current backup password. If you don't know it, use Settings → General → Transfer or Reset [Device] → Reset → Reset All Settings on the device instead.")
+        }
+        .alert("Disable backup encryption", isPresented: $showDisableEncryption) {
+            SecureField("Current backup password", text: $backupPassword)
+            Button("Disable") {
+                Task {
+                    do {
+                        try await Diagnostics.disableBackupEncryption(
+                            oldPassword: backupPassword.isEmpty ? nil : backupPassword)
+                        disableEncryptionStatus = "Backup encryption disabled."
+                    } catch {
+                        disableEncryptionStatus = error.localizedDescription
+                    }
+                    backupPassword = ""
+                }
+            }
+            Button("Cancel", role: .cancel) { backupPassword = "" }
+        } message: {
+            Text("Enter the current backup password. Leave it blank only if encryption is already off.")
+        }
     }
 
     // MARK: - Operation History

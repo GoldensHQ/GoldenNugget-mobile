@@ -191,6 +191,15 @@ the device's own `ErrorCode` (`IdeviceGateway.backupRefusal`) instead of
 discarding the response dictionary, so 105 arrives as a free-space message rather
 than as an empty backup.
 
+The two halves only matter for an **unfiltered** backup now. A selective run (any
+`shouldPreserve` filter) answers `DLMessageGetFreeDiskSpace` with the volume's
+total capacity instead of its free bytes (`mb2_get_free_disk_space`): the plan is
+data that already occupies the same volume and the filter drains almost all of
+it, so refusing on free bytes rejected backups that write a few hundred MB —
+issue #18, 208.3 GiB planned against 193.2 GiB free. The capacity answer still
+leaves the device's plan check meaningful (`plan <= used < capacity`) and a real
+ENOSPC now surfaces from `write_chunk`/`close_file` with the errno.
+
 ## Rebuilding
 
 ```

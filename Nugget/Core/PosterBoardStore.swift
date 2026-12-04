@@ -204,10 +204,12 @@ enum PosterBoardStore {
                        workingDirectory: URL) throws -> URL {
         if isEncrypted(database) {
             throw GoldenNuggetError(
-                "That PosterBoard database is encrypted. Turn off \"Encrypt local backup\" in "
-                + "Finder / iTunes, take a fresh backup, and fetch it again — a plaintext "
-                + "payload injected into an encrypted store cannot be decrypted by the "
-                + "restore agent (MBErrorDomain/205).")
+                "That PosterBoard database is encrypted. Turn off \"Encrypt local backup\" — on the "
+                + "device: Settings → General → Transfer or Reset [Device] → Reset → Reset All "
+                + "Settings (passcode required; resets settings only, not your data) — or uncheck "
+                + "it in Finder / Apple Devices / iTunes with the backup password. Then take a "
+                + "fresh backup and fetch it again — a plaintext payload injected into an encrypted "
+                + "store cannot be decrypted by the restore agent (MBErrorDomain/205).")
         }
         if let complaint = diagnose(database, strict: false) {
             throw GoldenNuggetError(

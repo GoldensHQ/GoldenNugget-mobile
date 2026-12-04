@@ -344,6 +344,10 @@ the baseline. On a phone, the media store and the baseline are the ones that mat
   the last successful run.
 - Surface the total in the UI next to free space before an apply, the way the media page
   already does (`AfcMediaBackup.containerFreeBytes()`, `AfcMediaBackup.swift:115-124`).
+- Selective runs answer the device's planned-upload check with the volume's *capacity*
+  (`MobileBackup2Delegate.mb2_get_free_disk_space`), not its free bytes: the plan is data
+  already on this same volume and the keep-filter drains nearly all of it, so free bytes made
+  the device refuse backups that would have written a few hundred MB (issue #18).
 
 ---
 

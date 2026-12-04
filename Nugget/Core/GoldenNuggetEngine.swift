@@ -816,7 +816,7 @@ class GoldenNuggetEngine {
                 let data = try Data(contentsOf: manifestURL)
                 let manifest = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
                 guard manifest?["IsEncrypted"] as? Bool == false else {
-                    throw GoldenNuggetError("Siri AI overrides require a confirmed unencrypted protective backup. Disable local backup encryption in Finder/iTunes and retry.")
+                    throw GoldenNuggetError("Siri AI overrides require a confirmed unencrypted protective backup. Disable local backup encryption (on the device: Settings → General → Transfer or Reset [Device] → Reset → Reset All Settings, or in Finder / Apple Devices / iTunes with the backup password) and retry.")
                 }
             }
             prune = true
