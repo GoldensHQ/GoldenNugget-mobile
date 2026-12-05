@@ -688,9 +688,9 @@ extension TweakCatalog {
             iphoneOnly: false,
             ipadOnly: false,
             disabled: false,
-            detail: group.information ?? "Disables \(group.labels.count) launchd "
-                + "\(group.labels.count == 1 ? "daemon" : "daemons"): "
-                + group.labels.joined(separator: ", ") + ".",
+            detail: group.information ?? (group.labels.count == 1
+                ? String(localized: "Disables 1 launchd daemon: \(group.labels.joined(separator: ", ")).")
+                : String(localized: "Disables \(group.labels.count) launchd daemons: \(group.labels.joined(separator: ", ")).")),
             multiValues: Dictionary(
                 uniqueKeysWithValues: group.labels.map { ($0, TweakValue.bool(false)) }
             )
@@ -715,8 +715,7 @@ extension TweakCatalog {
         iphoneOnly: false,
         ipadOnly: false,
         disabled: false,
-        detail: "Writes an empty plist over "
-            + "\(DaemonGroups.screenTime.path).",
+        detail: String(localized: "Writes an empty plist over \(DaemonGroups.screenTime.path)."),
         multiValues: nil
     )
 }

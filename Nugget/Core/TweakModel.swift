@@ -165,6 +165,12 @@ struct TweakSpec: Sendable {
 
     /// Whether this tweak writes a whole dict rather than a single key.
     var writesWholeDict: Bool { multiValues != nil }
+
+    // Localize presentation text without changing registry IDs or stored values.
+    var localizedTitle: String { NSLocalizedString(title, comment: "") }
+    var localizedDetail: String? { detail.map { NSLocalizedString($0, comment: "") } }
+    var localizedWarning: String? { warning.map { NSLocalizedString($0, comment: "") } }
+    var localizedUnavailableReason: String? { unavailableReason.map { NSLocalizedString($0, comment: "") } }
 }
 
 /// The subset of `packaging.version.Version` the registry's bounds need.
@@ -275,7 +281,8 @@ extension TweakSpec {
     /// The units line under a `.number` editor.
     var numberHint: String {
         let integral = step == step.rounded() && (minValue == minValue.rounded())
-        return "\(minValue)–\(maxValue), step \(step)" + (integral ? "" : " (decimal)")
+        return String(localized: "\(String(minValue))–\(String(maxValue)), step \(String(step))")
+            + (integral ? "" : String(localized: " (decimal)"))
     }
 
     /// The apply-time value checks the reference runs inside the factory

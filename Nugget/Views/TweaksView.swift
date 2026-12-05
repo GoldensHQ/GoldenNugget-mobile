@@ -276,7 +276,7 @@ struct TweaksView: View {
                     }
                 } header: {
                     NativeCollapsibleHeader(
-                        title: String(localized: "\(section.rawValue) (\(on)/\(specs.count))"),
+                        title: String(localized: "\(NSLocalizedString(section.rawValue, comment: "")) (\(on)/\(specs.count))"),
                         collapsed: collapsed)
                 }
             }
@@ -364,7 +364,8 @@ struct TweaksView: View {
     /// (`gui/ios/tweaks.py`: `self.search.matches(title, description, tid.name)`).
     /// The registry id is the `tid.name` here.
     private func matchesSearch(_ spec: TweakSpec) -> Bool {
-        searchMatches(query: searchText, spec.title, spec.detail ?? "", spec.id)
+        searchMatches(query: searchText, spec.title, spec.detail ?? "", spec.id,
+                      spec.localizedTitle, spec.localizedDetail ?? "")
     }
 
     /// The reference's `IOSSearchEmpty`: shown only while a query is live and

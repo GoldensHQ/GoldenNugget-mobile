@@ -17,7 +17,7 @@ struct TweakRow: View {
     @ObservedObject private var hotload = HotLoadService.shared
     @ObservedObject private var device = DeviceIdentityMonitor.shared
     private var safetyWarning: String? { hotload.currentPolicy.flag(for: spec) }
-    private var warningText: String { [spec.warning, safetyWarning].compactMap { $0 }.joined(separator: "\n\n") }
+    private var warningText: String { [spec.localizedWarning, safetyWarning].compactMap { $0 }.joined(separator: "\n\n") }
     let spec: TweakSpec
     @Binding private var selection: TweakSelection
     private let readOn: () -> Bool
@@ -61,9 +61,9 @@ struct TweakRow: View {
             case .toggle:
                 Toggle(isOn: toggleBinding) {
                     TweakRowLabel(title: unavailable
-                        ? "\(spec.title) — Unavailable — needs verification"
-                        : spec.title,
-                        id: spec.id, detail: unavailable ? spec.unavailableReason ?? spec.detail : spec.detail)
+                        ? String(localized: "\(spec.localizedTitle) — Unavailable — needs verification")
+                        : spec.localizedTitle,
+                        id: spec.id, detail: unavailable ? spec.localizedUnavailableReason ?? spec.localizedDetail : spec.localizedDetail)
                 }
                 .disabled(unavailable)
                 if spec.triState, selection.isOn(spec) {
@@ -80,20 +80,20 @@ struct TweakRow: View {
                 }
             case .text:
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(spec.title)
+                    Text(spec.localizedTitle)
                     if let safetyWarning { NativeSafetyNote(safetyWarning) }
                     TextField("(empty = clear)", text: textBinding)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    TweakRowCaption(id: spec.id, detail: [spec.detail, spec.warning].compactMap { $0 }.joined(separator: "\n"))
+                    TweakRowCaption(id: spec.id, detail: [spec.localizedDetail, spec.localizedWarning].compactMap { $0 }.joined(separator: "\n"))
                 }
             case .number:
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(spec.title)
+                    Text(spec.localizedTitle)
                     if let safetyWarning { NativeSafetyNote(safetyWarning) }
                     TweakNumberField(spec: spec, selection: $selection)
-                    TweakRowCaption(id: spec.id, detail: [spec.numberHint, spec.warning].compactMap { $0 }.joined(separator: "\n"))
+                    TweakRowCaption(id: spec.id, detail: [spec.numberHint, spec.localizedWarning].compactMap { $0 }.joined(separator: "\n"))
                 }
             case .posterArchive:
                 PosterKitEditorRow(spec: spec, selection: $selection, safetyWarning: safetyWarning)
@@ -107,7 +107,7 @@ struct TweakRow: View {
             }
             if spec.kind == .toggle, let safetyWarning { NativeSafetyNote(safetyWarning) }
         }
-        .alert(spec.title, isPresented: $showWarning) {
+        .alert(spec.localizedTitle, isPresented: $showWarning) {
             Button("Cancel", role: .cancel) {}
             Button("Continue anyway", role: .destructive) { writeOn(true) }
         } message: {
