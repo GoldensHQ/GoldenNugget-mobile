@@ -828,7 +828,7 @@ struct GoldenNuggetView: View {
     /// when there are wallpapers, when there are templates, or any combination.
     private var canApply: Bool {
         paired && !running && (!hotload.currentPolicy.forcedDaemonKeys.isEmpty || tweakSelection.hasPendingWrites || tweakSelection.daemonModificationsEnabled || posterBoardSelection.isActive
-                               || templateSelection.usesDomains || !community.templates.isEmpty)
+                               || statusBarSelection.isActive || templateSelection.usesDomains || !community.templates.isEmpty)
     }
 
     /// The button is named for what it will actually carry.  "Apply Tweaks" was the
@@ -844,6 +844,7 @@ struct GoldenNuggetView: View {
         let names = [
             tweakSelection.hasPendingWrites || tweakSelection.daemonModificationsEnabled || !hotload.currentPolicy.forcedDaemonKeys.isEmpty ? String(localized: "Tweaks") : nil,
             posterBoardSelection.isActive ? String(localized: "Wallpapers") : nil,
+            statusBarSelection.isActive ? String(localized: "Status Bar") : nil,
             templateSelection.usesDomains ? String(localized: "Templates") : nil,
         ].compactMap { $0 }
         if names.isEmpty { return String(localized: "Apply") }

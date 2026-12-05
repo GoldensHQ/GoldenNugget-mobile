@@ -21,7 +21,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
     case home
     case tweaks
     case posterBoard
-    case media
+    case statusBar
     case more
 
     var id: String { rawValue }
@@ -33,7 +33,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
         // The page calls itself PosterBoard; the tab is named for what a user
         // picks there, because "PosterBoard" means nothing on a phone.
         case .posterBoard: "Wallpapers"
-        case .media: "Media"
+        case .statusBar: "Status Bar"
         case .more: "More"
         }
     }
@@ -43,7 +43,7 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable {
         case .home: "house"
         case .tweaks: "slider.horizontal.3"
         case .posterBoard: "photo.artframe"
-        case .media: "photo.on.rectangle"
+        case .statusBar: "antenna.radiowaves.left.and.right"
         case .more: "ellipsis.circle"
         }
     }
@@ -102,7 +102,7 @@ enum AppDestination: String, CaseIterable, Identifiable, Hashable {
         case .home: .home
         case .tweaks: .tweaks
         case .posterBoard: .posterBoard
-        case .media: .media
+        case .statusBar: .statusBar
         default: nil
         }
     }
@@ -331,10 +331,10 @@ struct RootView: View {
             } label: {
                 Label(AppTab.posterBoard.title, systemImage: AppTab.posterBoard.systemImage)
             }
-            Tab(value: AppTab.media) {
-                stack { page(for: .media) }
+            Tab(value: AppTab.statusBar) {
+                stack { page(for: .statusBar) }
             } label: {
-                Label(AppTab.media.title, systemImage: AppTab.media.systemImage)
+                Label(AppTab.statusBar.title, systemImage: AppTab.statusBar.systemImage)
             }
             Tab(value: AppTab.more) {
                 NavigationStack(path: $morePath) {
@@ -498,8 +498,8 @@ private struct MoreView: View {
     /// The sections in display order, with the pages that belong to each.
     private static let sections: [(title: String, pages: [AppDestination])] = [
         ("Library", [.presets, .community, .templates]),
-        ("Personalize", [.statusBar, .wallet, .passcode]),
-        ("Device", [.files]),
+        ("Personalize", [.wallet, .passcode]),
+        ("Device", [.media, .files]),
         ("App", [.settings]),
     ]
 

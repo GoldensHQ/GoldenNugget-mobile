@@ -220,6 +220,16 @@
     "Allowed: %@. Applies the same file to every path the template lists." : {
 
     },
+    "Always" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Always"
+          }
+        }
+      }
+    },
     "App Container" : {
 
     },
@@ -263,6 +273,22 @@
 
     },
     "Automatic refresh is on (upstream's default): each apply also writes PBF_RESET_FILE_PROTECTIONS, which is what makes PosterBoard re-read the store at boot. Turn it off to leave the device's preferences alone." : {
+
+    },
+    "Back up photo library" : {
+
+    },
+    "Background keepalive" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Background keepalive"
+          }
+        }
+      }
+    },
+    "Backup encryption" : {
 
     },
     "Battery" : {
@@ -479,6 +505,9 @@
     "Credits" : {
 
     },
+    "Current backup password" : {
+
+    },
     "Custom values in use." : {
 
     },
@@ -527,6 +556,19 @@
     "Deletes: %@." : {
 
     },
+    "Denied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Denied"
+          }
+        }
+      }
+    },
+    "Deprecated" : {
+
+    },
     "Description (optional)" : {
 
     },
@@ -534,9 +576,6 @@
 
     },
     "Deselect All" : {
-
-    },
-    "Deprecated" : {
 
     },
     "Desktop app · this is a port of it" : {
@@ -557,6 +596,9 @@
           }
         }
       }
+    },
+    "Disable" : {
+
     },
     "Disable AirPlay icon" : {
 
@@ -600,6 +642,12 @@
     "Disable Wi-Fi icon" : {
 
     },
+    "Disable backup encryption" : {
+
+    },
+    "Disable encrypted backup" : {
+
+    },
     "Disabled" : {
 
     },
@@ -630,6 +678,16 @@
     "Empty the local store" : {
 
     },
+    "Enable Always Location" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enable Always Location"
+          }
+        }
+      }
+    },
     "Enable Daemon Modifications" : {
 
     },
@@ -643,6 +701,9 @@
 
     },
     "English" : {
+
+    },
+    "Enter the current backup password. Leave it blank only if encryption is already off." : {
 
     },
     "Error" : {
@@ -750,6 +811,16 @@
     "GoldenNugget is unavailable" : {
 
     },
+    "GoldenNugget uses Always location events to keep the apply running after you leave the app. Your location is not stored or sent anywhere." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "GoldenNugget uses Always location events to keep the apply running after you leave the app. Your location is not stored or sent anywhere."
+          }
+        }
+      }
+    },
     "Hebrew" : {
 
     },
@@ -856,9 +927,6 @@
     "Japanese" : {
 
     },
-    "JSON Files (*.json)" : {
-
-    },
     "Keeps the %@(…) wrapper it shipped with." : {
 
     },
@@ -922,6 +990,16 @@
     "Location" : {
 
     },
+    "Location access" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Location access"
+          }
+        }
+      }
+    },
     "Lockdown port" : {
 
     },
@@ -949,13 +1027,13 @@
     "Media" : {
 
     },
+    "Media backup" : {
+
+    },
     "Media page" : {
 
     },
     "Mercury" : {
-
-    },
-    "Merged Export (recommended) (*.gnmpreset)" : {
 
     },
     "Merged export is for newer GoldenNugget builds; older builds can extract the v2 JSON block." : {
@@ -1009,6 +1087,16 @@
     "Not 0…32 — LocalDevVPN's tunnel-IP field takes a CIDR, and this is the part after the slash." : {
 
     },
+    "Not Requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not Requested"
+          }
+        }
+      }
+    },
     "Not a port in 1…65535 — %u is being probed instead." : {
 
     },
@@ -1060,6 +1148,16 @@
     "One pass: every enabled tweak, plus the wallpapers and templates picked on their own pages. Reboot the device afterwards — the injected preferences are read at boot." : {
 
     },
+    "Open Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Open Settings"
+          }
+        }
+      }
+    },
     "Opens this step's slide" : {
 
     },
@@ -1069,15 +1167,8 @@
     "Operation History" : {
 
     },
-    "Originals are removed after the verified copy is saved for recovery." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Originals are removed after the verified copy is saved for recovery."
-          }
-        }
-      }
+    "Optional AFC media backup" : {
+
     },
     "Other" : {
 
@@ -1121,9 +1212,6 @@
     "Polish" : {
 
     },
-    "Portable Preset with Templates and Icons (*.gnpreset)" : {
-
-    },
     "Portuguese" : {
 
     },
@@ -1158,9 +1246,6 @@
 
     },
     "Pulling %lld%%" : {
-
-    },
-    "Restore to Photos" : {
 
     },
     "Quick Look" : {
@@ -1247,6 +1332,16 @@
     "Rename" : {
 
     },
+    "Require Always Location for apply" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Require Always Location for apply"
+          }
+        }
+      }
+    },
     "Required release: %@" : {
 
     },
@@ -1267,6 +1362,19 @@
     },
     "Reset tunnel addresses" : {
 
+    },
+    "Restore to Photos" : {
+
+    },
+    "Restricted" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Restricted"
+          }
+        }
+      }
     },
     "Restyle this iPhone's SpringBoard, status bar and daemons. Two steps stand in front of it." : {
 
@@ -1443,9 +1551,6 @@
 
     },
     "Siri AI eligibility archives" : {
-
-    },
-    "Optional AFC media backup" : {
 
     },
     "Skip Setup" : {
@@ -1651,6 +1756,16 @@
     "Ukrainian" : {
 
     },
+    "Unknown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Unknown"
+          }
+        }
+      }
+    },
     "Unknown device" : {
 
     },
@@ -1722,6 +1837,26 @@
     },
     "Weight" : {
 
+    },
+    "While Using" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "While Using"
+          }
+        }
+      }
+    },
+    "While a run is applying, GoldenNugget keeps the screen awake and holds a background task so the restore can finish after you leave the app." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "While a run is applying, GoldenNugget keeps the screen awake and holds a background task so the restore can finish after you leave the app."
+          }
+        }
+      }
     },
     "Wi-Fi Signal Bars" : {
 
@@ -1825,177 +1960,8 @@
         }
       }
     },
-    "⚠️ A PosterBoard reset is armed (%@). A reset run clears the store and installs no wallpapers, so with wallpapers selected as well Apply refuses until one of the two is turned off." : {},
-    "Media backup" : {
+    "⚠️ A PosterBoard reset is armed (%@). A reset run clears the store and installs no wallpapers, so with wallpapers selected as well Apply refuses until one of the two is turned off." : {
 
-    },
-    "Back up photo library" : {
-
-    },
-    "Uses the iOS photo-library permission. Every apply adds new and changed photos and videos to this app's container; nothing is removed from the library. Restore creates new assets from the stored copies." : {
-
-    },
-    "Every apply backs up new and changed media with your photo-library permission; this writes the kept copies back into the photo library." : {
-
-    },
-    "Emptying the store is only safe once the copies are back in the photo library and verified there." : {
-
-    },
-    "Media restored to the photo library." : {
-
-    },
-    "Every apply already backs up new and changed photos through the photo library. This adds a second, non-destructive copy of the device's Media tree via AFC. Only originals AFC cannot reach need it; deleting originals stays on the Media page." : {
-
-    },
-    "Background keepalive" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Background keepalive"
-          }
-        }
-      }
-    },
-    "While a run is applying, GoldenNugget keeps the screen awake and holds a background task so the restore can finish after you leave the app." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "While a run is applying, GoldenNugget keeps the screen awake and holds a background task so the restore can finish after you leave the app."
-          }
-        }
-      }
-    },
-    "Location access" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Location access"
-          }
-        }
-      }
-    },
-    "Enable Always Location" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Enable Always Location"
-          }
-        }
-      }
-    },
-    "Open Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Open Settings"
-          }
-        }
-      }
-    },
-    "Require Always Location for apply" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Require Always Location for apply"
-          }
-        }
-      }
-    },
-    "On by default. Apply is refused until location access is Always, so the run can continue in the background. Turn this off to apply without it; the screen and a short background task still keep the run alive." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "On by default. Apply is refused until location access is Always, so the run can continue in the background. Turn this off to apply without it; the screen and a short background task still keep the run alive."
-          }
-        }
-      }
-    },
-    "Apply is blocked until location access is Always, or the requirement is turned off above." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Apply is blocked until location access is Always, or the requirement is turned off above."
-          }
-        }
-      }
-    },
-    "Always" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Always"
-          }
-        }
-      }
-    },
-    "While Using" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "While Using"
-          }
-        }
-      }
-    },
-    "Denied" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Denied"
-          }
-        }
-      }
-    },
-    "Restricted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Restricted"
-          }
-        }
-      }
-    },
-    "Not Requested" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Not Requested"
-          }
-        }
-      }
-    },
-    "Unknown" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Unknown"
-          }
-        }
-      }
-    },
-    "GoldenNugget uses Always location events to keep the apply running after you leave the app. Your location is not stored or sent anywhere." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "GoldenNugget uses Always location events to keep the apply running after you leave the app. Your location is not stored or sent anywhere."
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

@@ -12,7 +12,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@v7
 
       - name: Check toolchain
         run: bash scripts/check-xcode-toolchain.sh
@@ -61,7 +61,7 @@ jobs:
         run: python3 scripts/sync-localizations.py --check
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7
         with:
           name: GoldenNuggetMobile
           path: build/GoldenNuggetMobile.ipa
