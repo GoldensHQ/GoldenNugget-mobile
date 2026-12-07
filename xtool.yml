@@ -8,4 +8,6 @@ resources:
     - layout/Applications/GoldenNuggetMobile.app/Logo@2x.png
     - layout/Applications/GoldenNuggetMobile.app/Logo@1x.png
     - build/localizations/en.lproj
+    - build/localizations/zh-Hans.lproj
+    - build/localizations/zh-Hant.lproj
 entitlementsPath: entitlements.plist
