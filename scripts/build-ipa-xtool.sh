@@ -38,5 +38,6 @@ echo "building with xtool"
 xtool dev build -c release -i
 
 python3 scripts/repack-ipa.py xtool/GoldenNuggetMobile.ipa
+python3 scripts/check-packaged-localizations.py xtool/GoldenNuggetMobile.ipa
 
 echo "done: xtool/GoldenNuggetMobile.ipa"
