@@ -10,6 +10,18 @@
             "state": "new",
             "value": "GoldenNugget"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNugget"
+          }
         }
       }
     },
@@ -22,10 +34,37 @@
             "state": "new",
             "value": "GoldenNuggetMobile"
           }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNuggetMobile"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoldenNuggetMobile"
+          }
         }
       }
     },
-    "Mobile Device Pairing File": {},
+    "Mobile Device Pairing File": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动设备配对文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "行動裝置配對檔案"
+          }
+        }
+      }
+    },
     "NSLocalNetworkUsageDescription": {
       "comment": "Why the app publishes a pairing service on the local network. Shown in Settings > Privacy > Local Network.",
       "extractionState": "manual",

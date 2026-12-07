@@ -2690,7 +2690,22 @@
         }
       }
     },
-    "Backup encryption": {},
+    "Backup encryption": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份加密"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "備份加密"
+          }
+        }
+      }
+    },
     "Battery": {
       "localizations": {
         "en": {
@@ -6185,7 +6200,22 @@
         }
       }
     },
-    "Current backup password": {},
+    "Current backup password": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前备份密码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前的備份密碼"
+          }
+        }
+      }
+    },
     "Custom": {
       "extractionState": "manual",
       "localizations": {
@@ -7193,7 +7223,22 @@
         }
       }
     },
-    "Disable": {},
+    "Disable": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用"
+          }
+        }
+      }
+    },
     "Disable ATWAKEUP Helper": {
       "comment": "Registry display text. Keep IDs, paths and stored values in the source language.",
       "localizations": {
@@ -9365,8 +9410,38 @@
         }
       }
     },
-    "Disable backup encryption": {},
-    "Disable encrypted backup": {},
+    "Disable backup encryption": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用备份加密"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用備份加密"
+          }
+        }
+      }
+    },
+    "Disable encrypted backup": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用加密备份"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停用加密備份"
+          }
+        }
+      }
+    },
     "Disabled": {
       "localizations": {
         "en": {
@@ -10611,7 +10686,22 @@
         }
       }
     },
-    "Enter the current backup password. Leave it blank only if encryption is already off.": {},
+    "Enter the current backup password. Leave it blank only if encryption is already off.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入当前备份密码。仅在加密已停用时留空。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請輸入目前的備份密碼。僅在加密已停用時留空。"
+          }
+        }
+      }
+    },
     "Error": {
       "localizations": {
         "en": {
