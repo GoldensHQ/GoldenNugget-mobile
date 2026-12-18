@@ -180,6 +180,7 @@ struct CommunityCatalogView: View {
             let index = try await CommunityCatalog.fetch()
             entries = index.entries
             message = "\(entries.count) entries. \(index.rejected) invalid entries skipped."
+                + (index.publishedAt > 0 ? " Published \(CommunityCatalog.publishedText(index.publishedAt))." : "")
                 + " \(entries.filter { CommunityCatalog.status($0) == "Update available" }.count) updates available."
                 + (index.cached ? " Showing the offline cache." : "")
         } catch { message = error.localizedDescription }

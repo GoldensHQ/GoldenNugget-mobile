@@ -35,7 +35,7 @@ enum GoldenNuggetAutosave {
     /// `_save_autosave_preset`'s `tags` argument, verbatim.
     static let tags = ["auto"]
     /// `PRESET_VERSION` (`preset_manager.py:23`).
-    static let presetVersion = 2
+    static let presetVersion = 3
     /// The reference's debounce window (`QTimer.singleShot(500, …)`).
     static let debounce: Duration = .milliseconds(500)
 

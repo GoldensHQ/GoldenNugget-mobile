@@ -1,6 +1,7 @@
 import SwiftUI
 import Minimuxer
 import Foundation
+import UIKit
 
 /// The home page, laid out the way the reference's iOS home page lays it out
 /// (`src/gui/ios/home.py`): logo header carrying the device line and a refresh
@@ -19,6 +20,8 @@ import Foundation
 /// reading.
 struct GoldenNuggetView: View {
     @ObservedObject private var hotload = HotLoadService.shared
+    @ObservedObject private var updates = AppUpdateService.shared
+    @State private var showUpdateCard = false
     @ObservedObject private var community = CommunityTemplateStore.shared
     @AppStorage(PairingRecord.Key.stored) var pairingFileRaw: String?
     // The tunnel addressing, persisted under the same keys `Tunnel` reads (see
@@ -38,6 +41,7 @@ struct GoldenNuggetView: View {
     /// page is a tab of its own, so pushing it into this page's stack would show
     /// a second copy while the tab bar still pointed at Home.
     @Environment(\.openDestination) private var openDestination
+    @Environment(\.openURL) private var openURL
     /// Launch auto-start bookkeeping for `reimportPairingFile()`, **owned by
     /// `RootView`**: `startMinimuxer`'s lock only rejects *concurrent* attempts,
     /// so these have to outlive the view that reads them even though what they
@@ -57,6 +61,8 @@ struct GoldenNuggetView: View {
     /// selection), and the page is only its UI.
     @ObservedObject private var wirelessPair = WirelessPairing.shared
     @State private var showRebootNotice = false
+    @State private var showApplySuccessDiscord = false
+    @State private var applyCrashReport: String?
     // The run log is not page state any more: `RunLog` owns it and `RunLogCard`
     // is the only observer, so a logged line no longer re-evaluates this
     // page's `body` (see `RunLog`'s note — that is where the per-line disk
@@ -183,7 +189,9 @@ struct GoldenNuggetView: View {
         List {
             header
             connectionLine
-            UpdateStatusSection()
+            if showUpdateCard, let release = updates.available {
+                updateCard(release)
+            }
             applyCard
             clearCard
             mediaCard
@@ -223,6 +231,10 @@ struct GoldenNuggetView: View {
         }
         .task {
             spawnLogPrinter()
+            Task {
+                await AppUpdateService.shared.refresh()
+                if updates.available != nil { showUpdateCard = true }
+            }
             // The Rust progress callbacks fire on their own queues; the handler
             // hops to the main actor itself.  `NaN` is the "run finished, drop
             // the percentage" signal — see `GoldenNuggetEngine.clearProgress`.
@@ -242,7 +254,8 @@ struct GoldenNuggetView: View {
             // The first term is the *persisted* "the user said no to this
             // record" flag, so a reset survives the relaunch that used to undo
             // it; a successful import clears it again.
-            if !autoImportDisabled, reimportPairingFile(), !didAutoStart {
+            if ApplyMethodSettings.current != .hotd0g,
+               !autoImportDisabled, reimportPairingFile(), !didAutoStart {
                 didAutoStart = true
                 startMinimuxer()
             }
@@ -259,7 +272,10 @@ struct GoldenNuggetView: View {
             // `isComplete` is the setup guide's gate: a copy that starts while the
             // user is still on the guide is the one case where the stored files
             // precede the explanation of what they are for.
-            if FirstRunSettings.shared.isComplete, paired, !identity.version.isEmpty {
+            if FirstRunSettings.shared.isComplete,
+               ApplyMethodSettings.current != .hotd0g,
+               paired,
+               !identity.version.isEmpty {
                 GoldenNuggetEngine.shared.startAutomaticMediaBackup(reason: "app launch")
             }
         }
@@ -282,6 +298,22 @@ struct GoldenNuggetView: View {
             Button("OK") {}
         } message: {
             Text("Reboot the target device so the injected preferences take effect.")
+        }
+        .alert("Apply succeeded", isPresented: $showApplySuccessDiscord) {
+            Button("Join Discord") {
+                if let url = URL(string: "https://discord.gg/Rm6r4zeE3y") { openURL(url) }
+            }
+            Button("Later", role: .cancel) {}
+        } message: {
+            Text(ApplyMethodSettings.current == .hotd0g
+                 ? "Apply finished successfully. The device is respringing. Join the project Discord for support and updates."
+                 : "Apply finished successfully. Reboot the target device so the injected preferences take effect. Join the project Discord for support and updates.")
+        }
+        .sheet(isPresented: Binding(get: { applyCrashReport != nil }, set: { if !$0 { applyCrashReport = nil } })) {
+            if let report = applyCrashReport {
+                ApplyCrashReportSheet(report: report,
+                                      onDismiss: { applyCrashReport = nil })
+            }
         }
         .sheet(isPresented: $showResetSheet) {
             ResetPagesSheet(deviceVersion: identity.version,
@@ -368,6 +400,22 @@ struct GoldenNuggetView: View {
         guard paired else { return ("Not connected", .secondary) }
         guard !identity.version.isEmpty else { return ("Partially Supported", .warning) }
         return ("Supported!", .success)
+    }
+
+    /// A one-shot card shown at launch when a newer mobile release exists.
+    private func updateCard(_ release: AppRelease) -> some View {
+        Section("Update") {
+            Label("GoldenNugget Mobile \(release.tag_name) is available", systemImage: "arrow.down.circle")
+            if let notes = release.body, !notes.isEmpty {
+                Text(notes).font(.footnote).textSelection(.enabled)
+            }
+            if let download = release.downloadURL {
+                Link("Download IPA", destination: download)
+                NativeNote("Install the downloaded IPA with your sideloading tool.")
+            }
+            Link("View release", destination: release.pageURL ?? AppRelease.latestURL)
+            Button("Dismiss") { showUpdateCard = false }
+        }
     }
 
     /// The reference's apply card (`IOSApplyPage`: a description, the button, and
@@ -570,7 +618,8 @@ struct GoldenNuggetView: View {
             var recordedError = ""
             do {
                 try await GoldenNuggetEngine.shared.resetPages(pages: pages)
-                text = "Reset done. Reboot the device."
+                let hotd0g = ApplyMethodSettings.current == .hotd0g
+                text = hotd0g ? "Reset done. Respringing…" : "Reset done. Reboot the device."
                 tone = .success
                 succeeded = true
             } catch let failure as TransportFailure where failure.isCancellation {
@@ -578,9 +627,10 @@ struct GoldenNuggetView: View {
                 tone = .warning
                 recordedError = "stopped by the user (\(failure.label))"
             } catch {
-                text = "❌ \(error.localizedDescription)"
+                let msg = (error as? GoldenNuggetError)?.message ?? error.localizedDescription
+                text = "❌ \(msg)"
                 tone = .error
-                recordedError = error.localizedDescription
+                recordedError = msg
             }
             // The reset half of the operation history (`apply_history.py`).
             let device = identity
@@ -593,7 +643,7 @@ struct GoldenNuggetView: View {
             await MainActor.run {
                 resetting = false
                 showStatus(text, tone)
-                showRebootNotice = succeeded
+                showRebootNotice = succeeded && ApplyMethodSettings.current != .hotd0g
             }
         }
     }
@@ -1190,6 +1240,7 @@ struct GoldenNuggetView: View {
             var tone: GoldenTone = .primary
             var succeeded = false
             var recordedError = ""
+            var crashReport: String?
             do {
                 try await GoldenNuggetEngine.shared.applyTweaks(selection: snapshot,
                                                                 posterBoard: wallpapers,
@@ -1199,7 +1250,8 @@ struct GoldenNuggetView: View {
                                                                 isIPhone: device.isIPhone, deviceModel: device.productType,
                                                                 communityPayloads: try CommunityTemplateStore.shared.compile(version: device.version),
                                                                 communityPresetEntry: CommunityTemplateStore.shared.presetEntry)
-                text = "Applied. Reboot the device."
+                let hotd0g = ApplyMethodSettings.current == .hotd0g
+                text = hotd0g ? "Applied. Respringing…" : "Applied. Reboot the device."
                 tone = .success
                 succeeded = true
             } catch let failure as TransportFailure where failure.isCancellation {
@@ -1210,9 +1262,11 @@ struct GoldenNuggetView: View {
                 tone = .warning
                 recordedError = "stopped by the user (\(failure.label))"
             } catch {
-                text = "❌ \(error.localizedDescription)"
+                let msg = (error as? GoldenNuggetError)?.message ?? error.localizedDescription
+                text = "❌ \(msg)"
                 tone = .error
-                recordedError = error.localizedDescription
+                recordedError = msg
+                crashReport = makeApplyCrashReport(error: msg, device: device)
             }
             // The apply/reset history the reference keeps in
             // `AppDataLocation/GoldenNugget/History/operations.json`
@@ -1228,7 +1282,9 @@ struct GoldenNuggetView: View {
                 running = false
                 runStarted = nil
                 showStatus(text, tone)
-                showRebootNotice = succeeded
+                showRebootNotice = false
+                showApplySuccessDiscord = succeeded
+                applyCrashReport = crashReport
                 // The reset is spent. It is deliberately not persisted, and it must not
                 // survive its own delivery either — the next run would clear the store
                 // again. (The page that used to apply it did this; the Apply lives here
@@ -1239,6 +1295,27 @@ struct GoldenNuggetView: View {
                 }
             }
         }
+    }
+
+    /// Build a plain-text crash report for a failed apply, so the user can copy
+    /// it or paste it into a Discord message or a GitHub issue.
+    private func makeApplyCrashReport(error: String, device: DeviceIdentity) -> String {
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "10.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "15"
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        return """
+        GoldenNugget Mobile Crash Report
+        Time: \(timestamp)
+        App: \(appVersion) (\(build))
+        Device: \(device.describe)
+        Model: \(device.productType)
+        iOS: \(device.version)
+
+        Error:
+        \(error)
+
+        Please share this report on Discord or create a GitHub issue.
+        """
     }
 
     /// `styles.py: process_status_*` fades the status line out again
@@ -1410,6 +1487,51 @@ struct GoldenNuggetView: View {
     func spawnLogPrinter() {
         GoldenNuggetEngine.shared.onLog = { line in
             RunLog.shared.append(line)
+        }
+    }
+}
+
+/// A small sheet that shows a failed-apply crash report and offers to copy it or
+/// open the project's Discord / issue tracker.
+struct ApplyCrashReportSheet: View {
+    let report: String
+    let onDismiss: () -> Void
+
+    @Environment(\.openURL) private var openURL
+
+    private let discordURL = URL(string: "https://discord.gg/Rm6r4zeE3y")!
+    private let issuesURL = URL(string: "https://github.com/GoldensHQ/GoldenNugget-mobile/issues/new")!
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(report)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .navigationTitle("Crash Report")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { onDismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Copy") {
+                        UIPasteboard.general.string = report
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 12) {
+                    Button("Join Discord") { openURL(discordURL) }
+                        .buttonStyle(.bordered)
+                    Button("Create Issue") { openURL(issuesURL) }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding()
+            }
         }
     }
 }

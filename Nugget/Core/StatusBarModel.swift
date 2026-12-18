@@ -337,6 +337,13 @@ struct StatusBarOverrides: Equatable {
     /// off restores exactly what the user had.
     var sillyMode = false
 
+    /// iOS 27+ only: hide the silent-bell (ringer) icon via the archive.
+    ///
+    /// The classic struct has no slot for it, so this lives outside the
+    /// overrides struct and rides the archive, like the desktop's
+    /// `ringer_silence_hidden`.
+    var ringerSilenceHidden = false
+
     /// Every field, in a fixed order, for the two loops that walk them.
     private var allFields: [Field] {
         [carrierName, cellularServiceShown, serviceBadge, dataNetworkType,

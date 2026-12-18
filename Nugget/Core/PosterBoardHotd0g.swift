@@ -1,25 +1,27 @@
 import Foundation
 import ZIPFoundation
 
-/// PosterBoard over an AirTraffic tunnel instead of a protective backup.
+/// PosterBoard through Hotd0g's direct container write instead of a protective
+/// backup.
 ///
 /// The reference for this is AirCard's `TendiesEngine`, and the difference from
 /// `PosterBoard.compile` is the whole point of it: nothing is backed up and
-/// nothing is restored. A descriptor folder is staged here, and
-/// `al_exploit_inject_folder` moves it into PosterBoard's own data container, so
-/// there is no manifest domain, no store database, and no reboot.
+/// nothing is restored. A descriptor folder is staged here, and Hotd0g writes it
+/// into PosterBoard's own data container, so there is no manifest domain, no
+/// store database, and no reboot.
 ///
 /// What that buys and what it costs, because both matter to the user:
 ///
 ///  * **Buys** — no full protective backup (the expensive part of the other mode),
 ///    and a respring is enough to make the wallpapers appear.
-///  * **Costs** — iOS 26.2+, an unlocked device, and a store reset cannot be
-///    expressed: this path can add a descriptor, not remove one.
+///  * **Costs** — no tunnel or pairing record is needed (Hotd0g reaches the
+///    container directly), but a store reset cannot be expressed: this path can
+///    add a descriptor, not remove one.
 ///
 /// Deprecated for PosterBoard: the mode is still functional but no longer the
 /// default, and the page labels it as such. Protective backup is the supported
 /// path and is the only one that supports store resets.
-enum PosterBoardAirlift {
+enum PosterBoardHotd0g {
     /// The bundle whose container holds the store.
     static let bundleID = "com.apple.PosterBoard"
 
@@ -28,17 +30,17 @@ enum PosterBoardAirlift {
     /// The UUID changes on every reinstall and on some OS updates, so a stored
     /// path can be a path to nothing. It is therefore a *cache*, refreshed
     /// whenever an inject fails, and never trusted past a failure.
-    private static let containerKey = "PosterBoardAirliftContainer"
+    private static let containerKey = "PosterBoardHotd0gContainer"
 
     static var cachedContainer: String {
         get { UserDefaults.standard.string(forKey: containerKey) ?? "" }
         set { UserDefaults.standard.set(newValue, forKey: containerKey) }
     }
 
-    /// PosterBoard's data container, looked up over the tunnel.
+    /// PosterBoard's data container, looked up through Hotd0g.
     @discardableResult
-    static func resolveContainer(pairingPath: String) async throws -> String {
-        let container = try await Airlift.appContainer(pairingPath: pairingPath, bundleID: bundleID)
+    static func resolveContainer() async throws -> String {
+        let container = try await Hotd0g.appContainer(bundleID: bundleID)
         cachedContainer = container
         return container
     }
@@ -61,7 +63,6 @@ enum PosterBoardAirlift {
         templates: [TemplateFile] = [],
         structureVersion: Int,
         deviceVersion: String,
-        pairingPath: String,
         log: @escaping @Sendable (String) -> Void,
         progress: @escaping (Double) -> Void
     ) async throws {
@@ -70,12 +71,12 @@ enum PosterBoardAirlift {
             let name: String
             let url: URL
             let defaultExtension: String
-            let extract: (URL) async throws -> Void
+            let extract: (URL) throws -> Void
         }
         var sources = packs.map { pack in
             Source(name: pack.name, url: pack.url,
                    defaultExtension: pack.posterType.extensionBundleID) { stage in
-                try await Airlift.extractZip(archivePath: pack.url.path, destDir: stage.path)
+                try LocalArchive.extractZip(archiveURL: pack.url, to: stage)
                 if PosterBoard.shouldConvertLegacy(pack: pack, deviceVersion: deviceVersion, log: log) {
                     PosterBoard.convertLegacyPack(pack.name, at: stage, log: log)
                 }
@@ -92,14 +93,14 @@ enum PosterBoardAirlift {
 
         var container = cachedContainer
         if container.isEmpty {
-            log("Locating \(bundleID) over the tunnel…")
-            container = try await resolveContainer(pairingPath: pairingPath)
+            log("Locating \(bundleID) through Hotd0g…")
+            container = try await resolveContainer()
         }
         if !container.hasSuffix("/") { container += "/" }
         log("PosterBoard container: \(container)")
-        // The version directory is not read back from the device — the FFI has no
-        // readdir — so it is the one this port knows, and saying so in the log is
-        // what makes a descriptor that does not show up diagnosable afterwards.
+        // The version directory name comes from the caller rather than from the
+        // container, so saying it in the log is what makes a descriptor that does
+        // not show up diagnosable afterwards.
         log("Store version directory: \(structureVersion)")
 
         var injected = 0
@@ -131,13 +132,13 @@ enum PosterBoardAirlift {
             // scope, so each pack is cleaned when that pack is done with.
             do {
                 let stage = PosterBoard.workDirectory
-                    .appendingPathComponent("airlift-\(UUID().uuidString)", isDirectory: true)
+                    .appendingPathComponent("hotd0g-\(UUID().uuidString)", isDirectory: true)
                 try? FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
                 defer { try? FileManager.default.removeItem(at: stage) }
 
                 // Configure templates before descriptor discovery, just as the
                 // backup compiler does. Configuration errors must surface.
-                try await source.extract(stage)
+                try source.extract(stage)
 
                 let descriptors = findDescriptors(in: stage,
                                                 defaultExtension: source.defaultExtension,
@@ -159,20 +160,23 @@ enum PosterBoardAirlift {
 
                     let currentExtension = descriptor.extensionID == PosterBoardPosterType.collections.extensionBundleID
                         ? "com.apple.Posters.CollectionsPosterApp" : descriptor.extensionID
-                    let parent = container + "Library/Application Support/"
+                    let targetDirectory = container + "Library/Application Support/"
                         + PosterBoard.storeDirectoryName + "/\(structureVersion)/Extensions/"
-                        + currentExtension + "/descriptors"
+                        + currentExtension + "/descriptors/" + target
                     do {
                         try randomizeIdentifiers(in: descriptor.url, numericID: numericID,
                                                  extensionID: descriptor.extensionID)
                         // Supported iOS versions read Collections from its current
                         // provider. Do not count a legacy-only write as installed.
-                        try await Airlift.injectFolder(
-                            pairingPath: pairingPath,
-                            folderPath: descriptor.url.path,
-                            targetParentDir: parent,
-                            destName: target
+                        let written = try await Hotd0g.writeDirectory(
+                            sourceDirectory: descriptor.url.path,
+                            targetDirectory: targetDirectory,
+                            createTarget: true
                         )
+                        guard written > 0 else {
+                            throw GoldenNuggetError(
+                                "No descriptor files were written for \(descriptor.extensionID).")
+                        }
                         injected += 1
                         done += 1
                         log("  ✅ \(position + 1)/\(descriptors.count) → \(currentExtension)")
@@ -193,9 +197,9 @@ enum PosterBoardAirlift {
         }
 
         guard injected > 0 else {
-            throw GoldenNuggetError("No PosterBoard descriptor was injected. The device has to be "
-                + "unlocked with LocalDevVPN up; if it was, the cached container was stale and has "
-                + "been cleared for the next attempt.")
+            throw GoldenNuggetError("No PosterBoard descriptor was injected. Check that Hotd0g can "
+                + "reach PosterBoard's data container; if it could, the cached container was stale "
+                + "and has been cleared for the next attempt.")
         }
 
         log("Respring so PosterBoard re-reads the store…")
@@ -204,7 +208,7 @@ enum PosterBoardAirlift {
         // that sits at 100% through it reads as finished. This is a userspace
         // restart, not a reboot — the device does not go down.
         progress(99)
-        try await Airlift.respring()
+        try await Hotd0g.respring()
         progress(100)
         log("Injected \(injected) descriptor(s).")
     }

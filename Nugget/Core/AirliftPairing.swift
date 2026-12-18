@@ -12,7 +12,7 @@ import AirliftFFI
 /// * Minimuxer hands the host to Rust `mdns_sd`, which needs a multicast
 ///   entitlement iOS does not grant a normal app, so the service never reaches
 ///   the LAN.  Its Swift `NetService` fallback is fed a hand-written TXT
-///   (`txtvers/id/model/name`, `IdeviceGateway.swift:2208`) that is missing the
+///   (`txtvers/id/model/name`, `SimpleIDeviceGateway.swift:2208`) that is missing the
 ///   `authTag`, `flags`, `ver` and `minVer` keys the RemotePairing daemon
 ///   matches on, so the daemon never offers it as a pairable host.
 /// * This path advertises in Swift.  Rust calls back with the *full* TXT —

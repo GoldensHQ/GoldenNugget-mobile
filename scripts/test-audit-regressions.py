@@ -29,7 +29,7 @@ SOURCES = [
     "Nugget/Core/WirelessPairing.swift",
     "Nugget/Core/PasscodeTheme.swift", "scripts/regression-simulator-check.swift",
 ]
-DEVICE_IMPORTS = {"import Minimuxer", "import DeviceGatewayAPI", "import IdeviceGateway", "import IDevice"}
+DEVICE_IMPORTS = {"import Minimuxer", "import DeviceGatewayAPI", "import SimpleIDeviceGateway"}
 
 
 def command(args: list[str], **kwargs):

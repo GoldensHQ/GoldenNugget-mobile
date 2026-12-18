@@ -377,6 +377,8 @@ struct PresetManagerView: View {
             switch format {
             case .merged:
                 try MergedPresetExport.write(data, to: url)
+            case .yaml:
+                try MergedPresetExport.writeV3(data, to: url)
             case .json:
                 try data.write(to: url, options: .atomic)
             case .portable:
@@ -481,6 +483,7 @@ private struct ExportTarget: Identifiable {
 /// because this build only writes the compatibility document.
 private enum PresetExportFormat: String, CaseIterable, Identifiable {
     case merged = "Merged Export (recommended) (*.gnmpreset)"
+    case yaml = "YAML Preset v3 (*.yaml)"
     case json = "JSON Files (*.json)"
     case portable = "Portable Preset with Templates and Icons (*.gnpreset)"
 
@@ -490,6 +493,7 @@ private enum PresetExportFormat: String, CaseIterable, Identifiable {
     var fileExtension: String {
         switch self {
         case .merged: return "gnmpreset"
+        case .yaml: return "yaml"
         case .json: return "json"
         case .portable: return "gnpreset"
         }

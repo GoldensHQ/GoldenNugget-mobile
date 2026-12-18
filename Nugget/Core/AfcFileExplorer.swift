@@ -1,7 +1,7 @@
 import Foundation
 import Minimuxer
 import DeviceGatewayAPI
-import IdeviceGateway
+import SimpleIDeviceGateway
 
 /// A browser for the device filesystem that AFC actually exposes.
 ///
@@ -227,8 +227,8 @@ enum AfcFileExplorer {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    private static func gateway() async throws -> IdeviceGateway {
-        guard let gateway = Minimuxer.shared().ideviceGateway else {
+    private static func gateway() async throws -> SimpleIDeviceGateway {
+        guard let gateway = Minimuxer.shared().simpleIDeviceGateway else {
             throw GoldenNuggetError("AFC: no idevice gateway — is the tunnel up?")
         }
         return gateway

@@ -134,9 +134,7 @@ struct SettingsView: View {
         Section("Credits") {
             creditRow("GoldenNugget", "Desktop app · this is a port of it",
                       systemImage: "desktopcomputer")
-            creditRow("idevice", "Rust device and backup stack",
-                      systemImage: "shippingbox")
-            creditRow("libimobiledevice", "C protocol core",
+            creditRow("simpleidevice", "C protocol core",
                       systemImage: "chevron.left.forwardslash.chevron.right")
             creditRow("Minimuxer", "SideStore · tunnel and usbmux",
                       systemImage: "network")
@@ -262,6 +260,15 @@ struct SettingsView: View {
     /// not a switch for working around a bug, it is part of what a run writes.
     private var applySection: some View {
         Section("Apply") {
+            Picker("Apply method", selection: Binding(
+                get: { ApplyMethodSettings.current },
+                set: { ApplyMethodSettings.current = $0 })) {
+                ForEach(ApplyMethod.allCases) { method in
+                    Text(method.title).tag(method)
+                }
+            }
+            Text(ApplyMethodSettings.current.summary)
+                .font(.footnote).foregroundStyle(.secondary)
             Toggle("Enable incompatible tweaks", isOn: $untestedTweaks)
                 .onChange(of: untestedTweaks) { _, _ in
                     UserDefaults.standard.set(true, forKey: UntestedTweaks.choiceKey)

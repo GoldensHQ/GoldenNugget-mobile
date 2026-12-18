@@ -18,7 +18,7 @@ import Minimuxer
 /// two halves never met: the Rust side (`pairable_host_accept`) self-advertises
 /// through `mdns_sd`, which iOS blocks for a normal app because it needs a
 /// multicast entitlement; and the Swift side publishes a `NetService` whose TXT
-/// is hand-written as `txtvers/id/model/name` (`IdeviceGateway.swift:2208`),
+/// is hand-written as `txtvers/id/model/name` (`SimpleIDeviceGateway.swift:2208`),
 /// missing the `authTag`, `flags`, `ver` and `minVer` keys the daemon matches
 /// on.  A service the daemon cannot recognise never becomes a "pair" row, which
 /// is exactly what the device showed.

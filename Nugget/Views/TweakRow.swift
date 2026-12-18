@@ -17,7 +17,18 @@ struct TweakRow: View {
     @ObservedObject private var hotload = HotLoadService.shared
     @ObservedObject private var device = DeviceIdentityMonitor.shared
     private var safetyWarning: String? { hotload.currentPolicy.flag(for: spec) }
-    private var warningText: String { [spec.localizedWarning, safetyWarning].compactMap { $0 }.joined(separator: "\n\n") }
+    private var hotd0gBackupRequired: Bool {
+        ApplyMethodSettings.current == .hotd0g
+            && Hotd0g.requiresFullBackup(for: spec, deviceVersion: device.current.version)
+    }
+    private var hotd0gBackupWarning: String? {
+        guard hotd0gBackupRequired else { return nil }
+        return "This tweak needs a full protective backup. Hotd0g cannot write its file, so switch the apply method to Protective backup to use it."
+    }
+    private var warningText: String {
+        [spec.localizedWarning, safetyWarning, hotd0gBackupWarning]
+            .compactMap { $0 }.joined(separator: "\n\n")
+    }
     let spec: TweakSpec
     @Binding private var selection: TweakSelection
     private let readOn: () -> Bool
@@ -57,6 +68,9 @@ struct TweakRow: View {
                                              deviceModel: device.current.productType)
             && spec.showWhenUnavailable
         VStack(alignment: .leading, spacing: 6) {
+            if hotd0gBackupRequired {
+                NativeSafetyNote("⚠️ Needs full protective backup — Hotd0g cannot write this tweak. Switch the apply method to Protective backup to use it.")
+            }
             switch spec.kind {
             case .toggle:
                 Toggle(isOn: toggleBinding) {

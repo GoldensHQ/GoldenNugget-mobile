@@ -15,7 +15,7 @@ enum AbstractClassError: Error, Sendable {
 }
 
 open class BaseDeviceGateway: @unchecked Sendable {
-    public package(set) var pairingFileType: PairingProtocol = .unknown
+    open package(set) var pairingFileType: PairingProtocol = .unknown
     public package(set) var pairingDataDict: [String: any Sendable]? = nil
 
     public package(set) var pairingFileData: Data? = nil {
@@ -73,7 +73,7 @@ open class BaseDeviceGateway: @unchecked Sendable {
         invalidateConnection()
     }
 
-    public func setDeviceEndpointIp(_ ip: String?) {
+    open func setDeviceEndpointIp(_ ip: String?) {
         debugLog("[\(logTag)] setDeviceEndpointIp(\(ip ?? "nil")) called")
         guard deviceEndpointIp != ip else {
             debugLog("[\(logTag)] setDeviceEndpointIp: IP is already \(ip ?? "nil"), skipping invalidation")

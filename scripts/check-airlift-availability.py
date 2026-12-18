@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the shipping AirLift version/build gate and saved mode fallback."""
+"""Exercise the shipping AirLift version/build gate and saved mode migration."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -40,15 +40,13 @@ defer {
     if let saved { UserDefaults.standard.set(saved, forKey: PosterBoardApplyModeSettings.key) }
     else { UserDefaults.standard.removeObject(forKey: PosterBoardApplyModeSettings.key) }
 }
-PosterBoardApplyModeSettings.current = .airlift
-check(PosterBoardApplyModeSettings.resolved(deviceVersion: "27.2", buildVersion: "24B5099f") == .backup,
-      "saved AirLift falls back on beta 3")
-check(PosterBoardApplyModeSettings.current == .airlift, "fallback preserves original preference")
-check(PosterBoardApplyModeSettings.resolved(deviceVersion: "27.2", buildVersion: "24B5089g") == .airlift,
-      "beta 2 retains AirLift")
+UserDefaults.standard.set("airlift", forKey: PosterBoardApplyModeSettings.key)
+check(PosterBoardApplyModeSettings.current == .hotd0g, "legacy saved airlift maps to Hotd0g")
+check(PosterBoardApplyModeSettings.resolved() == .hotd0g, "resolved returns Hotd0g without a device gate")
+PosterBoardApplyModeSettings.current = .hotd0g
+check(PosterBoardApplyModeSettings.current == .hotd0g, "Hotd0g choice round-trips")
 PosterBoardApplyModeSettings.current = .backup
-check(PosterBoardApplyModeSettings.resolved(deviceVersion: "27.1", buildVersion: "") == .backup,
-      "explicit backup preserved")
+check(PosterBoardApplyModeSettings.resolved() == .backup, "explicit backup preserved")
 print("\(checks) AirLift availability checks passed")
 '''
 with tempfile.TemporaryDirectory(prefix="airlift-availability-") as work:

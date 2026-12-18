@@ -7,13 +7,15 @@ import UIKit
 /// A port of AirCard's passcode tab: `PasscodeThemeInfo`, `KeypadLocales`,
 /// `KeypadLayout`, `PasscodeThemeReader` and `AppViewModel.flashPassthm`.
 ///
-/// ## Why this needs AirLift
+/// ## Why this needs Hotd0g
 ///
 /// The dialer keypad's artwork is read by `TelephonyUI` from
-/// `/var/mobile/Library/Caches/TelephonyUI-<n>` — a cache directory in the
-/// system, not a container, and not reachable by a manifest domain. So the same
-/// reasoning as the Wallet page applies: there is nothing a protective backup can
-/// carry, and the file has to be written where the process that draws it will look.
+/// `/var/mobile/Library/Caches/TelephonyUI-<n>` — a cache directory under the
+/// mobile Library root, not a container, and not reachable by a manifest domain.
+/// So the same reasoning as the Wallet page applies: there is nothing a
+/// protective backup can carry, and the file has to be written where the process
+/// that draws it will look. Hotd0g can write that mobile-owned Library path
+/// directly, with no AirLift tunnel or pairing record.
 ///
 /// ## The naming contract
 ///
@@ -173,22 +175,17 @@ enum KeypadLayout {
 enum PasscodeThemeReader {
     /// Unpack and index a theme.
     ///
-    /// Extraction goes through AirLift's own `al_passthm_extract` rather than
-    /// ZIPFoundation: a `.passthm` is written by Passbook, which stores some
-    /// entries deflated and others stored, and the reference's Rust extractor is
-    /// the one known to walk both.
-    ///
-    /// `async` because that extractor is an `al_*` call, and every one of those
-    /// blocks on its own RSD tunnel — the caller cannot read the archive on a
-    /// background thread and then hand the path over, because the unpack is the
-    /// slow part and it is the part that has to be awaited.
+    /// Extraction is local ZIPFoundation work through `LocalArchive`, matching
+    /// the rest of the app's archive handling; no device connection or AirLift
+    /// FFI is involved. `async` is kept for the caller, which already runs this
+    /// inside a security-scoped document-picker task.
     static func inspect(url: URL) async throws -> PasscodeThemeInfo {
         let stage = FileManager.default.temporaryDirectory
             .appendingPathComponent("passthm-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: stage) }
 
-        try await Airlift.extractPassthm(archivePath: url.path, destDir: stage.path)
+        try LocalArchive.extractPassthm(archiveURL: url, to: stage)
 
         let files = (FileManager.default.subpaths(atPath: stage.path) ?? [])
         guard !files.isEmpty else {
@@ -289,11 +286,11 @@ enum PasscodeThemeEngine {
         return KeypadLocales.all.contains(code) ? code : "en"
     }
 
-    /// Write a theme's keys into every TelephonyUI cache.
+    /// Write a theme's keys into every TelephonyUI cache that exists on the
+    /// device, using Hotd0g's direct write into mobile-owned Library.
     static func apply(theme: PasscodeThemeInfo,
                       language: PasscodeLanguageTarget,
                       weight: PasscodeBoldTarget,
-                      pairingPath: String,
                       log: @escaping (String) -> Void,
                       progress: @escaping (Double) -> Void) async throws {
         guard !theme.rawKeyData.isEmpty else {
@@ -312,11 +309,20 @@ enum PasscodeThemeEngine {
         for (index, root) in roots.enumerated() {
             let label = (root as NSString).lastPathComponent
             do {
-                try await Airlift.writeDir(pairingPath: pairingPath,
-                                           sourceDir: stage.path,
-                                           targetDir: root)
-                log("  ✅ \(label)")
-                written += 1
+                // `createTarget: false` leaves a TelephonyUI cache directory
+                // that does not exist on this iOS version alone — only the one
+                // matching the running system should be updated.
+                let count = try await Hotd0g.writeDirectory(
+                    sourceDirectory: stage.path,
+                    targetDirectory: root,
+                    createTarget: false
+                )
+                if count > 0 {
+                    log("  ✅ \(label) (\(count) file(s))")
+                    written += 1
+                } else {
+                    log("  ℹ️ \(label): not present on this device")
+                }
             } catch {
                 // A directory that does not exist on this iOS version is expected,
                 // not a failure — so only a total wipe-out is an error.
@@ -326,7 +332,8 @@ enum PasscodeThemeEngine {
         }
 
         guard written > 0 else {
-            throw GoldenNuggetError("No keypad cache was written. Unlock the device and check the AirLift connection.")
+            throw GoldenNuggetError("No keypad cache was written. Check that Hotd0g can reach "
+                + "/var/mobile/Library/Caches and that a TelephonyUI cache exists on this device.")
         }
         if written < roots.count {
             log("Keypad theme written to \(written)/\(roots.count) cache locations.")

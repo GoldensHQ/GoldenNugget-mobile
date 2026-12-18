@@ -90,7 +90,7 @@ enum ChannelRecovery {
     static func recover(level: Int) async {
         let minimuxer = Minimuxer.shared()
         AppLog.write("recover(level \(level)): dropping cached RSD tunnel…")
-        minimuxer.ideviceGateway?.invalidateConnection()
+        minimuxer.simpleIDeviceGateway?.invalidateConnection()
         guard level > RecoveryLevel.dropRSD.rawValue else { return }
 
         AppLog.write("recover(level \(level)): re-discovering tunnel endpoint…")

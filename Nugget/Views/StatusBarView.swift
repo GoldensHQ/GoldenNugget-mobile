@@ -28,14 +28,31 @@ struct StatusBarView: View {
     @Binding var selection: StatusBarSelection
 
     @ObservedObject private var deviceMonitor = DeviceIdentityMonitor.shared
+    @ObservedObject private var hotload = HotLoadService.shared
+    private var hotloadWarnings: [String] { hotload.currentPolicy.warnings(forFeatures: ["Status Bar"]) }
+
+    /// The page's own delivery choice, seeded from the persisted setting.
+    @State private var applyMode: StatusBarApplyMode = .backup
+    @State private var status: String?
+    @State private var statusTone: GoldenTone = .secondary
+    @State private var running = false
+    @State private var showHotLoadWarning = false
 
     /// The device version this page is currently drawing for.
     ///
     /// Read from the shared monitor rather than on this page's own, because the
     /// gate is the *device's* version and a device can be swapped or reboot under
     /// a live tunnel: the reference re-gates in `showEvent` for the same reason.
+    /// Uses the local device identity when lockdown has not answered yet: the
+    /// Hotd0g path needs no tunnel, so the monitor can still be `.unknown`
+    /// there, and an empty version picks the iOS 26 classic struct on iOS 27.
+    private var deviceVersion: String {
+        let reported = deviceMonitor.current.version
+        return reported.isEmpty ? DeviceIdentity.local.version : reported
+    }
+
     private var mechanism: StatusBarMechanism {
-        StatusBarMechanism.mechanism(for: deviceMonitor.current.version)
+        StatusBarMechanism.mechanism(for: deviceVersion)
     }
 
     /// What the page needs to re-save after an edit.
@@ -64,11 +81,30 @@ struct StatusBarView: View {
                 itemsSection
                 extrasSection
             }
+            if mechanism == .archive {
+                archiveItemsSection
+            }
+            applyModeSection
             deliveryCard
+            if applyMode == .hotd0g { hotd0gApplySection }
+            if !statusText.isEmpty {
+                Section {
+                    Text(statusText)
+                        .foregroundStyle(statusTone.nativeColor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            RunLogCard()
         }
         .listStyle(.insetGrouped)
         .navigationTitle("Status Bar")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("HotLoad warning", isPresented: $showHotLoadWarning) {
+            Button("Cancel", role: .cancel) {}
+            Button("Continue anyway", role: .destructive) { applyViaHotd0g() }
+        } message: {
+            Text(hotloadWarnings.joined(separator: "\n\n"))
+        }
         .sheet(isPresented: $showSignalChoice) {
             NavigationStack {
                 Form {
@@ -95,6 +131,90 @@ struct StatusBarView: View {
             // the shell and was loaded there, but a preset imported from a file
             // while this page was on screen has to be picked up too.
             selection.loadFromDisk()
+            applyMode = StatusBarApplyModeSettings.current
+        }
+    }
+
+    // MARK: - Apply mode
+
+    /// How the status bar reaches the device, mirroring the PosterBoard page.
+    private var applyModeSection: some View {
+        Section {
+            Picker("How to apply", selection: $applyMode) {
+                ForEach(StatusBarApplyMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .onChange(of: applyMode) { _, mode in
+                StatusBarApplyModeSettings.current = mode
+            }
+            NativeNote(applyMode.summary)
+        }
+    }
+
+    // MARK: - Hotd0g
+
+    /// The status bar's own Hotd0g button, separate from the home page's Apply.
+    ///
+    /// Hotd0g can write both status-bar files directly, so this path needs no
+    /// protective backup, tunnel or pairing record and ends in a respring. It
+    /// carries only the status bar, like the PosterBoard page's own button
+    /// carries only the wallpapers.
+    private var hotd0gApplySection: some View {
+        Section {
+            if selection.isActive {
+                Text(String(localized: "Ready: \(selection.overrides.activeCount) override(s) via \(mechanism == .archive ? String(localized: "the iOS 27 archive") : String(localized: "the classic struct"))")).foregroundStyle(.tint)
+            } else {
+                NativeNote("Turn on \"Enable Status Bar Modifications\" above to apply the status bar this way.")
+            }
+            Button {
+                if hotloadWarnings.isEmpty { applyViaHotd0g() }
+                else { showHotLoadWarning = true }
+            } label: {
+                HStack {
+                    Label("Apply via Hotd0g", systemImage: "bolt.horizontal.circle")
+                    Spacer()
+                    if running { ProgressView().controlSize(.small) }
+                }
+            }
+            .disabled(!hotd0gAvailable)
+            NativeNote(String(localized: "Writes the status-bar file into \(mechanism.domain) through Hotd0g and resprings, so it is live in seconds. No tunnel or pairing record is needed and no backup is taken — but it applies **only** the status bar: tweaks still go through the **Apply** button on the home page."))
+        }
+    }
+
+    private var hotd0gAvailable: Bool {
+        !running && selection.isActive
+    }
+
+    private var statusText: String { status ?? "" }
+
+    /// Run the direct Hotd0g status-bar write for the overrides on this page.
+    private func applyViaHotd0g() {
+        guard hotd0gAvailable else { return }
+        running = true
+        RunLog.shared.clear()
+        status = "Writing the status bar through Hotd0g…"
+        statusTone = .accent
+        Task {
+            var text = ""
+            var tone: GoldenTone = .primary
+            do {
+                try await GoldenNuggetEngine.shared.applyStatusBarViaHotd0g(
+                    selection, deviceVersion: deviceVersion)
+                text = "Applied through Hotd0g. The device resprung — no backup was taken."
+                tone = .success
+            } catch let failure as TransportFailure where failure.isCancellation {
+                text = "⏹ stopped by the user (\(failure.label))"
+                tone = .warning
+            } catch {
+                text = "❌ \(error.localizedDescription)"
+                tone = .error
+            }
+            await MainActor.run {
+                running = false
+                status = text
+                statusTone = tone
+            }
         }
     }
 
@@ -122,7 +242,7 @@ struct StatusBarView: View {
     /// else, and stated once rather than repeated on every row that disappears.
     private var archiveNote: some View {
         Section {
-            NativeNote("iOS 27 replaced the status bar override file, so only the carrier entry can be changed here: its name, its service badge, signal bars and network type. The badge and the bars apply to the carrier name, so set one first. Signal bars are omitted unless explicitly set. Network type is a fixed visual badge and does not change the connection. Set a carrier name for each SIM; without a network selection its badge is hidden. The other options need iOS 26 or lower.")
+            NativeNote("iOS 27 replaced the status bar override file. The archive carries the carrier name, service badge, cellular bars, fixed network badge, clock text, battery percentage, Wi-Fi bars, breadcrumb text, and hiding the Bluetooth, Alarm, Location, Rotation Lock, Focus, VPN and Silent Bell icons. Leave a carrier name blank to hide the label. These are visual overrides, not connection changes. The remaining options need iOS 26 or lower.")
         }
     }
 
@@ -139,9 +259,9 @@ struct StatusBarView: View {
             textFieldRow(.serviceBadge, "Service Badge", survivesArchive: true)
             textFieldRow(.secondaryCarrierName, "Secondary Carrier Name", survivesArchive: true)
             textFieldRow(.secondaryServiceBadge, "Secondary Service Badge", survivesArchive: true)
-            textFieldRow(.timeText, "Time Text", survivesArchive: false)
+            textFieldRow(.timeText, "Time Text", survivesArchive: true)
             textFieldRow(.dateText, "Date Text", survivesArchive: false)
-            textFieldRow(.breadcrumb, "Breadcrumb Text", survivesArchive: false)
+            textFieldRow(.breadcrumb, "Breadcrumb Text", survivesArchive: true)
             textFieldRow(.batteryDetail, "Battery Detail Text", survivesArchive: false)
         }
     }
@@ -154,9 +274,9 @@ struct StatusBarView: View {
             levelRow(.signalBars, "Cellular Signal Bars", range: 0...5, survivesArchive: true)
             levelRow(.secondarySignalBars, "Secondary Cellular Signal Bars",
                      range: 0...5, survivesArchive: true)
-            levelRow(.wifiBars, "Wi-Fi Signal Bars", range: 0...5, survivesArchive: false)
+            levelRow(.wifiBars, "Wi-Fi Signal Bars", range: 0...5, survivesArchive: true)
             levelRow(.batteryCapacity, "Battery Icon Capacity",
-                     range: 0...100, survivesArchive: false)
+                     range: 0...100, survivesArchive: true)
             networkRow(.dataNetworkType, "Data Network Type")
             networkRow(.secondaryDataNetworkType, "Secondary Data Network Type")
         }
@@ -249,6 +369,33 @@ struct StatusBarView: View {
             NativeNote("Silly Mode forces every status-bar item on, over anything set above it. Turning it off restores exactly what you had.")
         }
     }
+
+    // MARK: - Archive items
+
+    /// The icons the iOS 27 archive can hide, plus the silent-bell toggle
+    /// that exists only on the archive path.
+    private var archiveItemsSection: some View {
+        Section("Icons") {
+            ForEach(Self.archiveItemRows, id: \.0) { item, title in
+                toggleRow(title, isOn: itemHidden(item)) {}
+            }
+            toggleRow("Disable Silent Bell icon",
+                      isOn: Binding(get: { selection.overrides.ringerSilenceHidden },
+                                    set: { value in
+                                        selection.overrides.ringerSilenceHidden = value
+                                        edited()
+                                    })) {}
+        }
+    }
+
+    private static let archiveItemRows: [(StatusBarItem, LocalizedStringKey)] = [
+        (.quietMode, "Disable Focus Mode icon"),
+        (.bluetooth, "Disable Bluetooth icon"),
+        (.alarm, "Disable Alarm icon"),
+        (.location, "Disable Location icon"),
+        (.rotationLock, "Disable Rotation Lock icon"),
+        (.vpn, "Disable VPN icon"),
+    ]
 
     // MARK: - Delivery
 

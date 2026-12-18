@@ -226,12 +226,10 @@ public extension DeviceGatewayAPI {
 
     // MARK: - AFC filesystem defaults
     //
-    // Only `IdeviceGateway` implements these: the app's singleton always builds
-    // its gateway from it (`Minimuxer.createInstance` maps *both* backend cases
-    // to `IdeviceGateway.shared`).  `LibimobiledeviceGateway` also conforms to
-    // this protocol and stays usable for the other services, so the defaults
-    // throw instead of the protocol growing a second implementation nobody
-    // calls.
+    // Only `SimpleIDeviceGateway` implements these: the app's singleton always
+    // builds its gateway from it (`Minimuxer.createInstance` maps *both* backend
+    // cases to `SimpleIDeviceGateway.shared`).  The defaults throw instead of
+    // the protocol growing a second implementation nobody calls.
     func afcVolumeInfo() async throws -> AfcFsVolumeInfo {
         throw AfcFsUnsupportedError()
     }

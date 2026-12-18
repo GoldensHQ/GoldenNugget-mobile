@@ -205,11 +205,15 @@ final internal class MinimuxerImpl: MinimuxerAPI {
 
         let deviceUDID: String?
         do {
-            deviceUDID = try await runIdeviceCheckingVPN("while fetching device UDID", fallback: nil) {
-                try await fetchUDID()
+            deviceUDID = try await fetchUDID()
+        } catch let err as DeviceGatewayError {
+            if err.code == .connectionFailed,
+               err.reason.lowercased().contains("broken pipe") || err.reason.lowercased().contains("brokenpipe") {
+                return .failure(.noVPN("VPN tunnel connection severed while fetching device UDID. Cause: \(err.reason)"))
             }
+            return .failure(.invalidPairing(protocol: activeProtocol, reason: "device connection failed while fetching UDID: \(err.reason)"))
         } catch {
-            return .failure(error)
+            return .failure(.invalidPairing(protocol: activeProtocol, reason: "\(error)"))
         }
 
         verboseLog(

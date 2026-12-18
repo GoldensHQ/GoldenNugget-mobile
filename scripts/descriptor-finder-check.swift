@@ -20,13 +20,13 @@
 //
 // The real source is concatenated, not copied, so `private` members are in
 // scope and the code under test is the code that ships. The stubs below are the
-// app types `PosterBoardAirlift.swift` names and nothing else.
+// app types `PosterBoardHotd0g.swift` names and nothing else.
 //
 // This file is NOT part of the app target; keep it out of Package.swift.
 
 import Foundation
 
-// MARK: - Stubs for the app types PosterBoardAirlift names
+// MARK: - Stubs for the app types PosterBoardHotd0g names
 
 enum PosterBoard {
     static let storeDirectoryName = "PRBPosterExtensionDataStore"
@@ -80,24 +80,29 @@ struct TemplateFile {
     }
 }
 
-enum Airlift {
-    static func appContainer(pairingPath: String, bundleID: String) async throws -> String { "" }
+enum Hotd0g {
+    static func appContainer(bundleID: String) async throws -> String { "" }
     static var targets: [String] = []
     static var failInjection = false
     static var resprings = 0
-    static func extractZip(archivePath: String, destDir: String) async throws {
+    @discardableResult
+    static func writeDirectory(sourceDirectory: String, targetDirectory: String,
+                               createTarget: Bool = true) async throws -> Int {
+        targets.append(targetDirectory)
+        if failInjection { throw GoldenNuggetError("fixture injection failed") }
+        return 1
+    }
+    static func respring() async throws { resprings += 1 }
+}
+
+enum LocalArchive {
+    static func extractZip(archiveURL: URL, to destination: URL) throws {
         for child in try FileManager.default.contentsOfDirectory(
-            at: URL(fileURLWithPath: archivePath), includingPropertiesForKeys: nil) {
-            try FileManager.default.copyItem(at: child, to: URL(fileURLWithPath: destDir)
+            at: archiveURL, includingPropertiesForKeys: nil) {
+            try FileManager.default.copyItem(at: child, to: destination
                 .appendingPathComponent(child.lastPathComponent))
         }
     }
-    static func injectFolder(pairingPath: String, folderPath: String,
-                             targetParentDir: String, destName: String) async throws {
-        targets.append(targetParentDir)
-        if failInjection { throw GoldenNuggetError("fixture injection failed") }
-    }
-    static func respring() async throws { resprings += 1 }
 }
 
 // `countDescriptors` reads a zip listing; the harness only ever calls the
@@ -116,7 +121,7 @@ struct Archive: Sequence {
 // cannot see a type's private members — only an extension of that type in the
 // same file can. So the harness calls them through this, which is also why the
 // nested `Descriptor` never has to be named outside the type.
-extension PosterBoardAirlift {
+extension PosterBoardHotd0g {
     static func __check_find(in root: URL,
                              defaultExtension: String,
                              log: @escaping (String) -> Void) -> [(ext: String, url: URL)] {
@@ -209,7 +214,7 @@ for argument in CommandLine.arguments.dropFirst() {
     let isSnapshot = name.contains("Mercury") || name.contains("All Colors")
     let type: PosterBoardPosterType = isSnapshot ? .mercury : .collections
     let log: (String) -> Void = { print("    · \($0)") }
-    let found = PosterBoardAirlift.__check_find(
+    let found = PosterBoardHotd0g.__check_find(
         in: stage, defaultExtension: type.extensionBundleID, log: log)
 
     if found.isEmpty {
@@ -233,7 +238,7 @@ for argument in CommandLine.arguments.dropFirst() {
         let bareBefore = identifierText(in: descriptor.url)
         let plistBefore = wallpaperIdentifier(in: descriptor.url)
         let keysBefore = userInfoKeys(in: descriptor.url)
-        try PosterBoardAirlift.__check_randomize(in: descriptor.url, numericID: 47123,
+        try PosterBoardHotd0g.__check_randomize(in: descriptor.url, numericID: 47123,
                                                    extensionID: descriptor.ext)
         let bareAfter = identifierText(in: descriptor.url)
         let plistAfter = wallpaperIdentifier(in: descriptor.url)
@@ -307,7 +312,7 @@ for spelling in ["container", "Container", "Some Pack Name/Container", "Some Pac
     try FileManager.default.createDirectory(
         at: moved.deletingLastPathComponent(), withIntermediateDirectories: true)
     try FileManager.default.moveItem(atPath: fixture, toPath: moved.path)
-    let found = PosterBoardAirlift.__check_find(
+    let found = PosterBoardHotd0g.__check_find(
         in: moved.deletingLastPathComponent(),
         defaultExtension: "com.apple.MercuryPoster", log: { _ in })
     if found.count == 1, found[0].ext == "com.apple.MercuryPoster" {
@@ -321,7 +326,7 @@ for spelling in ["container", "Container", "Some Pack Name/Container", "Some Pac
         $0.url.appendingPathComponent("com.apple.posterkit.provider.descriptor.identifier")
     }
     if let idFile {
-        try PosterBoardAirlift.__check_randomize(in: found[0].url, numericID: 47123,
+        try PosterBoardHotd0g.__check_randomize(in: found[0].url, numericID: 47123,
                                                    extensionID: found[0].ext)
         let text = (try? Data(contentsOf: idFile)).flatMap {
             String(data: $0, encoding: .utf8)
@@ -332,9 +337,9 @@ for spelling in ["container", "Container", "Some Pack Name/Container", "Some Pac
     }
 }
 
-print("▸ AirLift descriptor identity and delivery")
+print("▸ Hotd0g descriptor identity and delivery")
 let identityRoot = URL(fileURLWithPath: NSTemporaryDirectory())
-    .appendingPathComponent("airlift-identity-\(UUID().uuidString)")
+    .appendingPathComponent("hotd0g-identity-\(UUID().uuidString)")
 defer { try? FileManager.default.removeItem(at: identityRoot) }
 let descriptor = identityRoot.appendingPathComponent("descriptors/Test")
 let contents = descriptor.appendingPathComponent("versions/0/contents")
@@ -353,7 +358,7 @@ func readPlist(_ url: URL) throws -> [String: Any] {
 try writePlist(["suggestionMetadata": ["wallpaperRepresentingIdentifier": "keep"]], to: userInfo)
 try writePlist(["identifier": 1, "assets": ["lockAndHome": ["default": ["identifier": 2]]]], to: wallpaper)
 try Data("depth options".utf8).write(to: hidden)
-try PosterBoardAirlift.__check_randomize(in: descriptor, numericID: 47123,
+try PosterBoardHotd0g.__check_randomize(in: descriptor, numericID: 47123,
     extensionID: PosterBoardPosterType.collections.extensionBundleID)
 let info = try readPlist(userInfo)
 if identifierText(in: descriptor) == "47123",
@@ -371,65 +376,65 @@ if aligned["identifier"] as? Int == 47123, fallback?["identifier"] as? Int == 47
     pass("wallpaper assets aligned and hidden depth options preserved")
 } else { fail("wallpaper assets disagree with descriptor identity") }
 let mercuryBefore = try Data(contentsOf: userInfo)
-try PosterBoardAirlift.__check_randomize(in: descriptor, numericID: 99999,
+try PosterBoardHotd0g.__check_randomize(in: descriptor, numericID: 99999,
     extensionID: PosterBoardPosterType.mercury.extensionBundleID)
 if try Data(contentsOf: userInfo) == mercuryBefore, identifierText(in: descriptor) == "47123" {
     pass("Mercury descriptor preserved byte for byte")
 } else { fail("Mercury descriptor was changed") }
 try Data("invalid plist".utf8).write(to: userInfo)
 do {
-    try PosterBoardAirlift.__check_randomize(in: descriptor, numericID: 47123,
+    try PosterBoardHotd0g.__check_randomize(in: descriptor, numericID: 47123,
         extensionID: PosterBoardPosterType.collections.extensionBundleID)
     fail("malformed identity plist silently accepted")
 } catch { pass("malformed identity plist rejected before injection") }
 try writePlist([:], to: userInfo)
 let fixtureSelection = PosterBoardSelection(tendies: [PosterBoardPack(
     url: identityRoot, posterType: .collections)])
-PosterBoardAirlift.cachedContainer = "/fixture/PosterBoard"
-try await PosterBoardAirlift.apply(selection: fixtureSelection, structureVersion: 61,
-    deviceVersion: "26.5", pairingPath: "fixture", log: { _ in }, progress: { _ in })
-if Airlift.targets.count == 1,
-   Airlift.targets[0].hasSuffix("Extensions/com.apple.Posters.CollectionsPosterApp/descriptors"),
-   Airlift.resprings == 1 {
+PosterBoardHotd0g.cachedContainer = "/fixture/PosterBoard"
+try await PosterBoardHotd0g.apply(selection: fixtureSelection, structureVersion: 61,
+    deviceVersion: "26.5", log: { _ in }, progress: { _ in })
+if Hotd0g.targets.count == 1,
+   Hotd0g.targets[0].contains("Extensions/com.apple.Posters.CollectionsPosterApp/descriptors/"),
+   Hotd0g.resprings == 1 {
     pass("Collections delivered to current provider before respring")
 } else { fail("Collections delivery used wrong provider") }
-Airlift.failInjection = true
-let previousResprings = Airlift.resprings
+Hotd0g.failInjection = true
+let previousResprings = Hotd0g.resprings
 do {
-    try await PosterBoardAirlift.apply(selection: fixtureSelection, structureVersion: 61,
-        deviceVersion: "26.5", pairingPath: "fixture", log: { _ in }, progress: { _ in })
+    try await PosterBoardHotd0g.apply(selection: fixtureSelection, structureVersion: 61,
+        deviceVersion: "26.5", log: { _ in }, progress: { _ in })
     fail("failed delivery reported success")
 } catch {
-    if Airlift.resprings == previousResprings { pass("failed delivery reports failure without respring") }
+    if Hotd0g.resprings == previousResprings { pass("failed delivery reports failure without respring") }
     else { fail("resprung after failed delivery") }
 }
-UserDefaults.standard.removeObject(forKey: "PosterBoardAirliftContainer")
+UserDefaults.standard.removeObject(forKey: "PosterBoardHotd0gContainer")
 
-Airlift.failInjection = false
-Airlift.targets = []
+Hotd0g.failInjection = false
+Hotd0g.targets = []
 let templateSource = TemplateFile(url: identityRoot, title: "Configured wallpaper")
-try await PosterBoardAirlift.apply(selection: PosterBoardSelection(), templates: [templateSource],
-    structureVersion: 61, deviceVersion: "26.5", pairingPath: "fixture", log: { _ in }, progress: { _ in })
-if TemplateFile.extractions == 1 && Airlift.targets.count == 1 {
-    pass("template-only AirLift configures and injects its descriptor")
-} else { fail("template-only AirLift skipped configuration or injection") }
-Airlift.targets = []
-try await PosterBoardAirlift.apply(selection: fixtureSelection, templates: [templateSource],
-    structureVersion: 61, deviceVersion: "26.5", pairingPath: "fixture", log: { _ in }, progress: { _ in })
-if TemplateFile.extractions == 2 && Airlift.targets.count == 2 {
-    pass("mixed AirLift delivers the pack and the configured template")
-} else { fail("mixed AirLift dropped a wallpaper source") }
+try await PosterBoardHotd0g.apply(selection: PosterBoardSelection(), templates: [templateSource],
+    structureVersion: 61, deviceVersion: "26.5", log: { _ in }, progress: { _ in })
+if TemplateFile.extractions == 1 && Hotd0g.targets.count == 1 {
+    pass("template-only Hotd0g configures and injects its descriptor")
+} else { fail("template-only Hotd0g skipped configuration or injection") }
+Hotd0g.targets = []
+try await PosterBoardHotd0g.apply(selection: fixtureSelection, templates: [templateSource],
+    structureVersion: 61, deviceVersion: "26.5", log: { _ in }, progress: { _ in })
+if TemplateFile.extractions == 2 && Hotd0g.targets.count == 2 {
+    pass("mixed Hotd0g delivers the pack and the configured template")
+} else { fail("mixed Hotd0g dropped a wallpaper source") }
 
 let emptySource = identityRoot.appendingPathComponent("empty-template")
 try FileManager.default.createDirectory(at: emptySource, withIntermediateDirectories: true)
-let beforeEmptyRespring = Airlift.resprings
+let beforeEmptyRespring = Hotd0g.resprings
 do {
-    try await PosterBoardAirlift.apply(selection: fixtureSelection,
+    try await PosterBoardHotd0g.apply(selection: fixtureSelection,
         templates: [TemplateFile(url: emptySource, title: "No descriptors")],
-        structureVersion: 61, deviceVersion: "26.5", pairingPath: "fixture", log: { _ in }, progress: { _ in })
-    fail("mixed AirLift silently accepted an undelivered template")
+        structureVersion: 61, deviceVersion: "26.5", log: { _ in }, progress: { _ in })
+    fail("mixed Hotd0g silently accepted an undelivered template")
 } catch {
-    if Airlift.resprings == beforeEmptyRespring { pass("undeliverable source fails without reporting success or respringing") }
+    if Hotd0g.resprings == beforeEmptyRespring { pass("undeliverable source fails without reporting success or respringing") }
     else { fail("resprung after rejecting an undeliverable template") }
 }
 

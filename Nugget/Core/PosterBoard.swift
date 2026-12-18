@@ -445,8 +445,18 @@ extension PosterBoard {
         if selection.autoRefresh {
             let path = TweakPayload.manifestPath(preferencesPath)
             if let existing = preservedPayloads.last(where: { $0.relativePath == path }) {
-                payloads.append(TweakPayload(domain: domain, relativePath: preferencesPath,
-                    contents: try refreshPreferences(deviceVersion: deviceVersion, existing: existing.bytes())))
+                do {
+                    let bytes = try existing.bytes()
+                    let refreshed = try refreshPreferences(deviceVersion: deviceVersion, existing: bytes)
+                    payloads.append(TweakPayload(domain: domain, relativePath: preferencesPath,
+                        contents: refreshed))
+                } catch {
+                    let msg = error.localizedDescription
+                    if let e = error as? GoldenNuggetError, e.message.contains("iOS version to decide which") {
+                        throw e
+                    }
+                    log("PosterBoard: existing preferences could not be merged (\(msg)); leaving device preferences unchanged.")
+                }
             } else {
                 log("PosterBoard: no live preferences snapshot; leaving device preferences unchanged.")
             }

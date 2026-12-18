@@ -45,23 +45,13 @@ struct PasscodeThemeView: View {
         }
     }
 
-    private var blocker: String {
-        let reason = Airlift.unsupportedReason(deviceVersion: identity.version, buildVersion: identity.buildVersion)
-        if !reason.isEmpty { return reason }
-        if !FileManager.default.fileExists(atPath: AppPaths.pairingFile.path) {
-            return "AirLift needs a pairing record and none is stored. Import one on the home page."
-        }
-        return ""
-    }
-
     // MARK: - Cards
 
     private var deviceSection: some View {
         Section {
             Text(identity.describe)
                 .font(.headline)
-            NativeNote("The keypad's artwork is written into /var/mobile/Library/Caches/TelephonyUI-…, which is a cache rather than a preference, so a backup cannot carry it. Lock the device to see the result.")
-            if !blocker.isEmpty { NativeSafetyNote(blocker) }
+            NativeNote("The keypad's artwork is written into /var/mobile/Library/Caches/TelephonyUI-… through Hotd0g. It is a cache rather than a preference, so a backup cannot carry it, and no AirLift pairing record or tunnel is needed. Lock the device to see the result.")
         }
     }
 
@@ -150,8 +140,7 @@ struct PasscodeThemeView: View {
                     if running { ProgressView().controlSize(.small) }
                 }
             }
-            .disabled(running || theme == nil || !blocker.isEmpty)
-            if !blocker.isEmpty { NativeSafetyNote(blocker) }
+            .disabled(running || theme == nil)
         }
     }
 
@@ -204,7 +193,6 @@ struct PasscodeThemeView: View {
                     theme: theme,
                     language: language,
                     weight: weight,
-                    pairingPath: AppPaths.pairingFile.path,
                     log: { line in Task { @MainActor in log.append(line) } },
                     progress: { _ in }
                 )

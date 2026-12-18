@@ -11,7 +11,7 @@ import Combine
 import Network
 public import MinimuxerCommon
 public import DeviceGatewayAPI
-public import IdeviceGateway
+public import SimpleIDeviceGateway
 
 public enum MinimuxerComponent: String {
     case heartbeat
@@ -181,9 +181,9 @@ public final class Minimuxer: MinimuxerFacade, @unchecked Sendable {
             currentDeviceProbeTimeout = resolvedTimeout
             switch resolvedBackend {
             case .libimobiledevice:
-                IdeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
+                SimpleIDeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
             case .idevice:
-                IdeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
+                SimpleIDeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
             }
             cached.core.setDeviceProbeTimeout(resolvedTimeout)
             return cached
@@ -195,9 +195,9 @@ public final class Minimuxer: MinimuxerFacade, @unchecked Sendable {
 
         switch resolvedBackend {
         case .libimobiledevice:
-            IdeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
+            SimpleIDeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
         case .idevice:
-            IdeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
+            SimpleIDeviceGateway.shared.setPort(resolvedPort, for: .rppairing)
         }
 
         let instance = createInstance(backend: resolvedBackend, deviceProbeTimeout: resolvedTimeout)
@@ -209,9 +209,9 @@ public final class Minimuxer: MinimuxerFacade, @unchecked Sendable {
         let gateway: any DeviceGatewayAPI
         switch backend {
         case .libimobiledevice:
-            gateway = IdeviceGateway.shared
+            gateway = SimpleIDeviceGateway.shared
         case .idevice:
-            gateway = IdeviceGateway.shared
+            gateway = SimpleIDeviceGateway.shared
         }
 
         let emproxy = EMProxyImpl()
@@ -260,7 +260,7 @@ public protocol EMProxyAPI: AnyObject, Sendable {
 }
 
 /// Public information about an installed application, mirrored from the
-/// IdeviceGateway module so consumers do not need to link it directly.
+/// SimpleIDeviceGateway module so consumers do not need to link it directly.
 public struct NuggetAppInfo: Sendable {
     public let bundleID: String
     public let path: String
@@ -278,12 +278,12 @@ public struct NuggetAppInfo: Sendable {
 }
 
 public extension Minimuxer {
-    /// Concrete IdeviceGateway backend (nil only if a different backend was injected).
-    var ideviceGateway: IdeviceGateway? { gateway as? IdeviceGateway }
+    /// Concrete SimpleIDeviceGateway backend (nil only if a different backend was injected).
+    var simpleIDeviceGateway: SimpleIDeviceGateway? { gateway as? SimpleIDeviceGateway }
 
     func lookupApp(bundleId: String) async throws -> NuggetAppInfo {
-        guard let gw = ideviceGateway else {
-            throw MinimuxerError.noDevice("gateway is not IdeviceGateway")
+        guard let gw = simpleIDeviceGateway else {
+            throw MinimuxerError.noDevice("gateway is not SimpleIDeviceGateway")
         }
         let info = try await gw.lookupApp(bundleId: bundleId)
         return NuggetAppInfo(
@@ -301,10 +301,10 @@ public extension Minimuxer {
     /// app's **container** — the only way to get, for instance, PosterBoard's
     /// sqlite database, which no other service the tunnel exposes can read.
     /// The record is forwarded as the device gave it: see
-    /// `IdeviceGateway.syncAppFactoryEntry`.
+    /// `SimpleIDeviceGateway.syncAppFactoryEntry`.
     func appFactoryEntry(bundleId: String) async throws -> [String: Any] {
-        guard let gw = ideviceGateway else {
-            throw MinimuxerError.noDevice("gateway is not IdeviceGateway")
+        guard let gw = simpleIDeviceGateway else {
+            throw MinimuxerError.noDevice("gateway is not SimpleIDeviceGateway")
         }
         return try await gw.appFactoryEntry(bundleId: bundleId)
     }
@@ -317,8 +317,8 @@ public extension Minimuxer {
         onProgress: ((Double) -> Void)? = nil,
         delegateLog: ((String) -> Void)? = nil
     ) async throws {
-        guard let gw = ideviceGateway else {
-            throw MinimuxerError.noDevice("gateway is not IdeviceGateway")
+        guard let gw = simpleIDeviceGateway else {
+            throw MinimuxerError.noDevice("gateway is not SimpleIDeviceGateway")
         }
         try await gw.restoreBackup(
             backupRoot: backupRoot,
@@ -330,24 +330,35 @@ public extension Minimuxer {
         )
     }
 
+    /// Full mobilebackup2 factory info (Desktop-aligned top-level fields).
+    func backupFactoryInfo(sourceIdentifier: String,
+                           applications: [String: [String: Any]]? = nil) async throws -> [String: Any] {
+        guard let gw = simpleIDeviceGateway else {
+            throw MinimuxerError.noDevice("gateway is not SimpleIDeviceGateway")
+        }
+        return try await gw.backupFactoryInfo(sourceIdentifier: sourceIdentifier, applications: applications)
+    }
+
     @discardableResult
     func backupBackup(
         backupRoot: String,
         sourceIdentifier: String,
         skipAppContainers: Bool = false,
         applications: [String: [String: Any]]? = nil,
+        factoryInfo: [String: Any]? = nil,
         shouldPreserve: ((String, String) -> Bool)? = nil,
         onProgress: ((Double) -> Void)? = nil,
         delegateLog: ((String) -> Void)? = nil
     ) async throws -> [String: Any] {
-        guard let gw = ideviceGateway else {
-            throw MinimuxerError.noDevice("gateway is not IdeviceGateway")
+        guard let gw = simpleIDeviceGateway else {
+            throw MinimuxerError.noDevice("gateway is not SimpleIDeviceGateway")
         }
         return try await gw.backupBackup(
             backupRoot: backupRoot,
             sourceIdentifier: sourceIdentifier,
             skipAppContainers: skipAppContainers,
             applications: applications,
+            factoryInfo: factoryInfo,
             shouldPreserve: shouldPreserve,
             onProgress: onProgress,
             delegateLog: delegateLog

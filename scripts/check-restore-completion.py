@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parent.parent
-source = (root / 'Vendor/MinimuxerGateway/idevice/IdeviceGateway.swift').read_text()
+source = (root / 'Vendor/MinimuxerGateway/simpleidevice/SimpleIDeviceGateway.swift').read_text()
 rule = source.split('    static let restoreCompletionPercent:', 1)[1].split('    /// Last progress value', 1)[0]
 rule = '    static let restoreCompletionPercent:' + rule
 harness = '''
@@ -16,14 +16,14 @@ let cases: [(Int?, Double, Bool)] = [
     (205, 99, false)
 ]
 for (code, progress, expected) in cases {
-    precondition(IdeviceGateway.restoreDidComplete(errorCode: code, lastPercent: progress) == expected)
+    precondition(SimpleIDeviceGateway.restoreDidComplete(errorCode: code, lastPercent: progress) == expected)
 }
 print("PASS: 10 restore completion cases, including device success at 99% and incomplete/failed responses")
 '''
 with tempfile.TemporaryDirectory(prefix='gn-restore-completion-') as directory:
     directory = Path(directory)
     main = directory / 'main.swift'
-    main.write_text('enum IdeviceGateway {\n' + rule + '\n}\n' + harness)
+    main.write_text('enum SimpleIDeviceGateway {\n' + rule + '\n}\n' + harness)
     binary = directory / 'check'
     subprocess.run(['xcrun', 'swiftc', '-warnings-as-errors', str(main), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

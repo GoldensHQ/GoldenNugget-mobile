@@ -35,12 +35,32 @@ struct DeviceIdentity: Equatable, Sendable {
     /// cannot identify shows the full list instead of an empty one.
     static let unknown = DeviceIdentity(version: "", productType: "")
 
+    /// Identity of the device this app runs on, read without a tunnel.
+    ///
+    /// Hotd0g writes files directly and needs no tunnel or pairing record, so
+    /// lockdown can be unreachable during a Hotd0g apply. Falling back to an
+    /// empty version there made `StatusBarMechanism` choose the iOS 26 classic
+    /// struct on an iOS 27 device, so `StatusBarOverrides.archive` was never
+    /// written. `hd_identity` answers from the running process (`os` is
+    /// ProductVersion, `machine` is ProductType), which is the same device.
+    static var local: DeviceIdentity {
+        let info = Hotd0g.identity()
+        let version = (info["os"] as? String) ?? ""
+        let productType = (info["machine"] as? String) ?? ""
+        let build = (info["build"] as? String) ?? ""
+        if version.isEmpty && productType.isEmpty { return .unknown }
+        return DeviceIdentity(version: version, productType: productType, buildVersion: build)
+    }
+
     static func read() async -> DeviceIdentity {
-        guard let gateway = Minimuxer.shared().ideviceGateway else { return .unknown }
+        let fallback = local
+        guard let gateway = Minimuxer.shared().simpleIDeviceGateway else { return fallback }
         let version = ((try? await gateway.getLockdownValue(key: "ProductVersion")) ?? nil) ?? ""
         let productType = ((try? await gateway.getLockdownValue(key: "ProductType")) ?? nil) ?? ""
         let build = ((try? await gateway.getLockdownValue(key: "BuildVersion")) ?? nil) ?? ""
-        return DeviceIdentity(version: version, productType: productType, buildVersion: build)
+        return DeviceIdentity(version: version.isEmpty ? fallback.version : version,
+                              productType: productType.isEmpty ? fallback.productType : productType,
+                              buildVersion: build.isEmpty ? fallback.buildVersion : build)
     }
 }
 

@@ -21,9 +21,9 @@ import UniformTypeIdentifiers
 ///     rows in the store's own sqlite, and the database cannot be synthesised —
 ///     it has to be fetched from the device.  The card says when that happened
 ///     last, and the fetch is also the first stage of an apply that needs one.
-///     It is hidden on the deprecated AirLift mode, which has no such stage:
-///     that mode writes the descriptors into the container and never touches
-///     the rows.
+///     It is hidden on the deprecated direct Hotd0g mode, which has no such
+///     stage: that mode writes the descriptors into the container and never
+///     touches the rows.
 ///   * **The unsafe-container warning** is shown on the pack row rather than in
 ///     a modal that appears on import: it is a property of the pack, and it stays
 ///     true for as long as the pack is listed.
@@ -58,11 +58,9 @@ struct PosterBoardView: View {
 
     /// The apply mode, seeded from the setting and written back on change.
     ///
-    /// `@AppStorage` would have been the shorter version, and the reason it is not
-    /// used is that the mode has to be validated against the device on this page —
-    /// the deprecated AirLift mode needs iOS 26.2 and a pairing record, and a picker
-    /// that can hold a mode the page will later refuse is a worse thing to show than
-    /// one that cannot be set here.
+    /// `@AppStorage` would have been the shorter version, but the page seeds this
+    /// from the persisted setting and writes it back on change so a legacy saved
+    /// `"airlift"` value is migrated through the same path as any other choice.
     @State private var applyMode: PosterBoardApplyMode = .backup
 
     /// The imported pack awaiting a Convert / Install-as-is answer, if any. See
@@ -74,15 +72,15 @@ struct PosterBoardView: View {
         List {
             deviceSection
             applyModeSection
-            // AirLift writes the descriptors into the container and never looks
+            // Direct Hotd0g writes descriptors into the container and never looks
             // at the store's sqlite, so on that mode the whole card is about a
             // stage the run will not perform. Leaving it up would be offering a
             // fetch that the apply below ignores.
-            if applyMode != .airlift { databaseSection }
+            if applyMode != .hotd0g { databaseSection }
             packsSection
             videoSection
             resetSection
-            if applyMode == .airlift { airliftApplySection }
+            if applyMode == .hotd0g { hotd0gApplySection }
             applySection
             if let pickError { errorSection(pickError) }
             if !statusText.isEmpty {
@@ -107,18 +105,16 @@ struct PosterBoardView: View {
             // "unknown device" for the whole life of this page.
             await device.refresh()
             selection.loadFromDisk()
-            applyMode = PosterBoardApplyModeSettings.resolved(
-                deviceVersion: identity.version, buildVersion: identity.buildVersion)
+            applyMode = PosterBoardApplyModeSettings.resolved()
             refreshDatabaseSummary()
         }
         .onChange(of: identity) { _, _ in
-            applyMode = PosterBoardApplyModeSettings.resolved(
-                deviceVersion: identity.version, buildVersion: identity.buildVersion)
+            applyMode = PosterBoardApplyModeSettings.resolved()
         }
         .legacyConvertPrompt($legacyPrompt, answer: answerLegacyPrompt)
         .alert("HotLoad warning", isPresented: $showHotLoadWarning) {
             Button("Cancel", role: .cancel) {}
-            Button("Continue anyway", role: .destructive) { applyViaAirlift() }
+            Button("Continue anyway", role: .destructive) { applyViaHotd0g() }
         } message: {
             Text(hotloadWarnings.joined(separator: "\n\n"))
         }
@@ -163,14 +159,14 @@ struct PosterBoardView: View {
     ///
     /// A `Picker` rather than a switch: this is a choice between two mechanisms
     /// with different costs, and a switch cannot show what the other option is.
-    /// The deprecated AirLift option carries its own label, and the consequence
-    /// of picking it is spelled out under the picker, because the name alone
-    /// says nothing about the version floor, the reboot it saves, or the fact
-    /// that protective backup is now the supported path.
+    /// The deprecated direct Hotd0g option carries its own label, and the
+    /// consequence of picking it is spelled out under the picker, because the
+    /// name alone says nothing about the reboot it saves or the fact that
+    /// protective backup is now the supported path.
     private var applyModeSection: some View {
         Section {
             Picker("How to apply", selection: $applyMode) {
-                ForEach(PosterBoardApplyMode.allCases.filter { $0 != .airlift || !airliftHidden }) { mode in
+                ForEach(PosterBoardApplyMode.allCases) { mode in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(mode.title)
                         if mode.isDeprecated {
@@ -183,39 +179,19 @@ struct PosterBoardView: View {
                 }
             }
             .onChange(of: applyMode) { _, mode in
-                if !airliftHidden { PosterBoardApplyModeSettings.current = mode }
+                PosterBoardApplyModeSettings.current = mode
             }
             NativeNote(applyMode.summary)
             if applyMode.isDeprecated {
-                NativeSafetyNote(String(localized: "AirLift PosterBoard injection is deprecated. It still works, but Protective backup is the supported path; use it for new applies."))
+                NativeSafetyNote(String(localized: "Direct Hotd0g PosterBoard injection is deprecated. It still works, but Protective backup is the supported path; use it for new applies."))
             }
-            if applyMode == .airlift, !airliftBlocker.isEmpty {
-                NativeSafetyNote(airliftBlocker)
-            }
-            if applyMode == .airlift {
+            if applyMode == .hotd0g {
                 NativeNote("The store database is not part of this mode, so its card is hidden: the injection writes the descriptors straight into the container and the rows are not touched. Automatic refresh is ignored too.")
             }
             if !selection.resetModes.isEmpty, !applyMode.supportsReset {
-                NativeSafetyNote("The reset you have selected cannot be done over AirLift. Switch back to Protective backup to keep it.")
+                NativeSafetyNote("The reset you have selected cannot be done through direct Hotd0g. Switch back to Protective backup to keep it.")
             }
         }
-    }
-
-    /// Why AirLift is not usable right now, in the page's own words.
-    ///
-    /// The same check `GoldenNuggetEngine` makes before it starts a run, stated
-    /// here so the picker cannot be set to something the apply will refuse.
-    private var airliftHidden: Bool {
-        AirliftAvailability.isHidden(deviceVersion: identity.version, buildVersion: identity.buildVersion)
-    }
-
-    private var airliftBlocker: String {
-        let reason = Airlift.unsupportedReason(deviceVersion: identity.version, buildVersion: identity.buildVersion)
-        if !reason.isEmpty { return reason }
-        if !FileManager.default.fileExists(atPath: AppPaths.pairingFile.path) {
-            return String(localized: "AirLift needs a pairing record and none is stored. Import one on the home page.")
-        }
-        return ""
     }
 
     private var databaseSection: some View {
@@ -495,7 +471,7 @@ struct PosterBoardView: View {
     /// Reached through the home page, a wallpapers-only run looks identical to
     /// one that also takes a backup — the page says otherwise, but the button
     /// to believe is the one that was pressed.
-    private var airliftApplySection: some View {
+    private var hotd0gApplySection: some View {
         Section {
             if selection.isActive {
                 Text("Ready: \(selection.describe)").foregroundStyle(.tint)
@@ -503,45 +479,42 @@ struct PosterBoardView: View {
                 NativeNote("No packs imported yet — import a `.tendies` above to apply it this way.")
             }
             Button {
-                if hotloadWarnings.isEmpty { applyViaAirlift() }
+                if hotloadWarnings.isEmpty { applyViaHotd0g() }
                 else { showHotLoadWarning = true }
             } label: {
                 HStack {
-                    Label("Apply via AirLift", systemImage: "bolt.horizontal.circle")
+                    Label("Apply via Hotd0g", systemImage: "bolt.horizontal.circle")
                     Spacer()
                     if running { ProgressView().controlSize(.small) }
                 }
             }
-            .disabled(!airliftAvailable)
-            if !airliftBlocker.isEmpty {
-                NativeSafetyNote(airliftBlocker)
-            }
-            NativeNote(String(localized: "Writes the descriptors into \(PosterBoard.domain) over a tunnel and resprings, so it is live in seconds. No backup is taken, because nothing is delivered back to the device — but for the same reason it applies **only** the packs: tweaks need the backup, so they still go through the **Apply** button on the home page."))
+            .disabled(!hotd0gAvailable)
+            NativeNote(String(localized: "Writes the descriptors into \(PosterBoard.domain) through Hotd0g and resprings, so it is live in seconds. No tunnel or pairing record is needed and no backup is taken — but for the same reason it applies **only** the packs: tweaks need the backup, so they still go through the **Apply** button on the home page."))
         }
     }
 
-    /// Whether the run can start: not already running, not blocked by the device,
-    /// and there is something selected to inject.
-    private var airliftAvailable: Bool {
-        !running && airliftBlocker.isEmpty && selection.isActive
+    /// Whether the run can start: not already running, and there is something
+    /// selected to inject.
+    private var hotd0gAvailable: Bool {
+        !running && selection.isActive
     }
 
     private var applySection: some View {
         Section {
-            if applyMode == .airlift {
+            if applyMode == .hotd0g {
                 // The home page's Apply is still a backup-mode run even when this
-                // page is set to AirLift: it delivers the tweaks, and the
+                // page is set to direct Hotd0g: it delivers the tweaks, and the
                 // wallpapers ride that same backup. Saying "fetches the database
                 // first" here would be true of that run, but the database card
                 // above is hidden, so it would read as a reference to nothing.
-                NativeNote("The **Apply** button on the home page delivers the tweaks, and the wallpapers you picked go with them in one protective backup — it is a backup-mode run regardless of this page's setting. To apply the packs alone, with no backup, use **Apply via AirLift** above.")
+                NativeNote("The **Apply** button on the home page delivers the tweaks, and the wallpapers you picked go with them in one protective backup — it is a backup-mode run regardless of this page's setting. To apply the packs alone, with no backup, use **Apply via Hotd0g** above.")
             } else if selection.isActive {
                 Text("Ready: \(selection.describe)").foregroundStyle(.tint)
                 NativeNote("Delivered by the **Apply** button on the home page, together with the tweaks. It fetches the store's database from the device first, so that run takes one extra exchange. Reboot the device afterwards — the store is read at boot.")
             } else {
                 NativeNote("Nothing selected yet. Whatever is picked here is delivered by the **Apply** button on the home page, together with the tweaks — one backup, one restore.")
             }
-            if applyMode != .airlift {
+            if applyMode != .hotd0g {
                 NativeNote("The database itself can be fetched on its own, from the card above — it is the one stage that can fail on its own terms (the device decides whether it will upload the container), so being able to run it, watch it and retry is worth its own button.")
             }
         }
@@ -661,25 +634,25 @@ struct PosterBoardView: View {
         }
     }
 
-    /// Run the AirLift injection for the packs selected on this page.
+    /// Run the direct Hotd0g injection for the packs selected on this page.
     ///
     /// Shaped like `fetchDatabase` on purpose: the page already owns a run slot,
     /// a run log and a status line, and a second apply path that kept its own
     /// would mean the user watching one of them not move.
-    private func applyViaAirlift() {
-        guard airliftAvailable else { return }
+    private func applyViaHotd0g() {
+        guard hotd0gAvailable else { return }
         running = true
         runStarted = Date()
         RunLog.shared.clear()
-        status = "Injecting the packs over AirLift…"
+        status = "Injecting the packs through Hotd0g…"
         statusTone = .accent
         Task {
             var text = ""
             var tone: GoldenTone = .primary
             do {
-                try await GoldenNuggetEngine.shared.applyPosterBoardViaAirlift(
+                try await GoldenNuggetEngine.shared.applyPosterBoardViaHotd0g(
                     selection, deviceVersion: identity.version)
-                text = "Applied over AirLift. The device resprung — no backup was taken."
+                text = "Applied through Hotd0g. The device resprung — no backup was taken."
                 tone = .success
             } catch let failure as TransportFailure where failure.isCancellation {
                 text = "⏹ stopped by the user (\(failure.label))"

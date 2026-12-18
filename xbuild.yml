@@ -1,0 +1,87 @@
+# XBUILD PROJECT FILE
+# Created by awesomenull at 15.12.2026
+xbuild_version: 1
+name: GoldenNuggetMobile
+options:
+  bundleIdPrefix: com.goldenshq
+  developmentLanguage: en
+  createIntermediateGroups: true
+  groupSortPosition: top
+  postGenCommand: python3 scripts/sync-pbxproj-sources.py
+
+packages:
+  Minimuxer:
+    path: Vendor
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    LM_SKIP_METADATA_EXTRACTION: YES
+    GENERATE_INFOPLIST_FILE: NO
+    INFOPLIST_FILE: layout/Applications/GoldenNuggetMobile.app/Info.plist
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    PRODUCT_BUNDLE_IDENTIFIER: com.goldenshq.goldennuggetmobile
+    PRODUCT_NAME: GoldenNuggetMobile
+    CODE_SIGN_ENTITLEMENTS: entitlements.plist
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: Apple Development
+    DEVELOPMENT_TEAM: L7HX85L6GU
+    CURRENT_PROJECT_VERSION: 15
+    MARKETING_VERSION: 10.0
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR: none
+  configs:
+    Release:
+      COPY_PHASE_STRIP: YES
+
+targets:
+  GoldenNuggetMobile:
+    type: application
+    platform: iOS
+    sources:
+      - path: Nugget
+      - path: layout/Applications/GoldenNuggetMobile.app/Localizable.xcstrings
+        buildPhase: resources
+      - path: layout/Applications/GoldenNuggetMobile.app/InfoPlist.xcstrings
+        buildPhase: resources
+      - path: layout/Applications/GoldenNuggetMobile.app/Assets.xcassets
+        buildPhase: resources
+      - path: layout/Applications/GoldenNuggetMobile.app/Assets.xcassets/AppIcon.icon
+        buildPhase: resources
+        createIntermediateGroups: false
+      - path: layout/Applications/GoldenNuggetMobile.app/Logo@2x.png
+        buildPhase: resources
+      - path: layout/Applications/GoldenNuggetMobile.app/Logo@1x.png
+        buildPhase: resources
+    dependencies:
+      - package: Minimuxer
+        product: Minimuxer
+      - package: Minimuxer
+        product: ZIPFoundation
+      - package: Minimuxer
+        product: AirliftFFI
+      - sdk: libsqlite3.tbd
+      - sdk: CoreLocation.framework
+      - sdk: Security.framework
+      - sdk: WebKit.framework
+    settings:
+      base:
+        OTHER_LDFLAGS:
+          - "-framework"
+          - "UIKit"
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/Frameworks"
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+        PROVISIONING_PROFILE_SPECIFIER: ""
+
+schemes:
+  GoldenNuggetMobile:
+    build:
+      targets:
+        GoldenNuggetMobile: all
+    run:
+      config: Debug

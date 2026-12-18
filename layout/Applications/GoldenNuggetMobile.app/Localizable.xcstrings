@@ -3099,13 +3099,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "C 协议核心"
+            "value": "C protocol core"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "C 協定核心"
+            "value": "C protocol core"
           }
         }
       }
@@ -24280,28 +24280,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "俄文"
-          }
-        }
-      }
-    },
-    "Rust device and backup stack": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rust device and backup stack"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rust 设备与备份组件"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rust 裝置與備份元件"
           }
         }
       }

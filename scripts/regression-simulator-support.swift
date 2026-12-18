@@ -39,7 +39,7 @@ struct AfcFsEntry {
     var linkTarget: String? = nil
 }
 
-final class IdeviceGateway {
+final class SimpleIDeviceGateway {
     var files: [String: Data] = [:]
     var failurePath: String?
     var afterStream: (() throws -> Void)?
@@ -101,18 +101,24 @@ final class IdeviceGateway {
 final class Minimuxer {
     static let instance = Minimuxer()
     static func shared() -> Minimuxer { instance }
-    var ideviceGateway: IdeviceGateway? = IdeviceGateway()
+    var simpleIDeviceGateway: SimpleIDeviceGateway? = SimpleIDeviceGateway()
 }
 
-enum Airlift {
+enum LocalArchive {
+    static func extractPassthm(archiveURL: URL, to destination: URL) throws {
+        throw GoldenNuggetError("No archive extraction in this hardware double")
+    }
+}
+
+enum Hotd0g {
     static var attempts = 0
     static var successesAllowed = 0
-    static func writeDir(pairingPath: String, sourceDir: String, targetDir: String) async throws {
+    @discardableResult
+    static func writeDirectory(sourceDirectory: String, targetDirectory: String,
+                               createTarget: Bool = true) async throws -> Int {
         attempts += 1
-        if attempts > successesAllowed { throw GoldenNuggetError("Injected AirLift write failure") }
-    }
-    static func extractPassthm(archivePath: String, destDir: String) async throws -> String {
-        throw GoldenNuggetError("No archive extraction in this hardware double")
+        if attempts > successesAllowed { throw GoldenNuggetError("Injected Hotd0g write failure") }
+        return 1
     }
 }
 

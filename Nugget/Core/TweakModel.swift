@@ -496,7 +496,7 @@ struct TweakSelection: Equatable {
                     return "Enable \(TweakCatalog.byID[id]?.title ?? id) before applying \(spec.title)."
                 }
             }
-            if spec.factory == "OptionalBundlePreferenceTweak" {
+            if spec.factory == "OptionalBundlePreferenceTweak" || spec.factory == "DuoLimitedResizingApp" {
                 let text = value(for: spec).display
                 if text.count > 255 || text.range(of: "^(?:[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)?$", options: .regularExpression) == nil {
                     return "Enter a valid app bundle identifier for \(spec.title), or clear the field."

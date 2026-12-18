@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the shipping AirLift finder, identity rewriting and apply against fixtures.
+"""Run the shipping Hotd0g finder, identity rewriting and apply against fixtures.
 
 Optional arguments are .tendies archives to check in addition to synthetic cases.
 No device or network is needed.
@@ -10,13 +10,13 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-source = (ROOT / "Nugget/Core/PosterBoardAirlift.swift").read_text()
+source = (ROOT / "Nugget/Core/PosterBoardHotd0g.swift").read_text()
 source = source.replace("import ZIPFoundation\n", "")
-source = source.replace('"PosterBoardAirliftContainer"', '"PosterBoardAirliftHarnessContainer"')
+source = source.replace('"PosterBoardHotd0gContainer"', '"PosterBoardHotd0gHarnessContainer"')
 shared = (ROOT / "Nugget/Core/PosterBoard.swift").read_text().split("enum PosterBoardPlist {", 1)[1]
 harness = (ROOT / "scripts/descriptor-finder-check.swift").read_text()
-harness = harness.replace('"PosterBoardAirliftContainer"', '"PosterBoardAirliftHarnessContainer"')
-with tempfile.TemporaryDirectory(prefix="posterboard-airlift-") as work:
+harness = harness.replace('"PosterBoardHotd0gContainer"', '"PosterBoardHotd0gHarnessContainer"')
+with tempfile.TemporaryDirectory(prefix="posterboard-hotd0g-") as work:
     main = Path(work) / "main.swift"
     binary = Path(work) / "check"
     main.write_text(source + "\nenum PosterBoardPlist {" + shared + "\n" + harness)

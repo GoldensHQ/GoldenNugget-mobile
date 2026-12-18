@@ -1,11 +1,12 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The one-time setup guide: put a loopback VPN tunnel up, put a pairing record
 /// in place, then let the user in.
 ///
 /// A four-slide `TabView` (art in `FirstRunArt.swift`): Welcome with live step
-/// cards, Tunnel with the values for LocalDevVPN, Pairing — the desktop app's
+/// cards, Tunnel with the Clash Mi loopback config, Pairing — the desktop app's
 /// Mobile Helper first, then import / iOS 27 self-pairing as fallbacks — and
 /// Finish. Order follows the dependency chain: the app reaches the device
 /// through the tunnel, so no tunnel → nothing for a pairing record to connect
@@ -32,7 +33,10 @@ struct FirstRunView: View {
     /// Whether a usable pairing record is in place.
     @State private var pairingReady = PairingRecord.onDisk() != nil
     @State private var showPairingImporter = false
+    @State private var showProfileExporter = false
+    @State private var profileDocument = ClashMiProfileDocument()
     @State private var errorText: String?
+    @State private var savedProfileName: String?
     /// The slide number, swiped by the user or animated to by a step-card tap.
     @State private var page = 0
     /// The last slide's index; `Finish` and `Skip` live below it.
@@ -123,6 +127,14 @@ struct FirstRunView: View {
             switch result {
             case .success(let url):
                 importRecord(from: url)
+            case .failure(let error):
+                errorText = error.localizedDescription
+            }
+        }
+        .fileExporter(isPresented: $showProfileExporter, document: profileDocument, contentType: .plainText, defaultFilename: ClashMiProfile.fileName) { result in
+            switch result {
+            case .success(let url):
+                savedProfileName = url.lastPathComponent
             case .failure(let error):
                 errorText = error.localizedDescription
             }
@@ -256,23 +268,18 @@ struct FirstRunView: View {
         SlideLayout(
             art: { FirstRunTunnelArt(ready: tunnel.isReady, active: page == 1) },
             title: "1 · Tunnel",
-            subtitle: "Install LocalDevVPN (or any tunnel app), enter the values below, and leave it on — every connection needs it.")
+            subtitle: "Install Clash Mi, save the profile below to Files and select it, and leave it on — every connection needs it.")
         {
             VStack(alignment: .leading, spacing: 12) {
                 statusPill(done: tunnel.isReady, working: tunnel == .peerUnreachable,
                            text: tunnel.shortText)
-                Text(Tunnel.requirements)
-                    .font(.footnote.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Color(.secondarySystemBackground),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                NativeNote("Save the full profile to Files, then select it in Clash Mi (My Profiles → Import File).")
                 HStack(spacing: 10) {
                     Button {
-                        UIPasteboard.general.string = Tunnel.requirements
+                        profileDocument = ClashMiProfileDocument()
+                        showProfileExporter = true
                     } label: {
-                        Text("Copy these values")
+                        Label("Save profile to Files", systemImage: "square.and.arrow.down")
                     }
                     .buttonStyle(.bordered)
                     Button {
@@ -282,11 +289,14 @@ struct FirstRunView: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                if let savedProfileName {
+                    NativeNote("Saved \(savedProfileName) to Files — select it in Clash Mi.")
+                }
                 if tunnel == .interfaceMissing {
-                    NativeNote(String(localized: "No interface carries \(Tunnel.ifaceIP) — the VPN app may be on the wrong network, or its tunnel IP left at default."))
+                    NativeNote(String(localized: "No tunnel interface found — connect Clash Mi (or another loopback VPN) and try again."))
                 }
                 if Tunnel.isCustomised {
-                    NativeSafetyNote("Custom tunnel values are in use (Tunnel settings on the home page) — they must match LocalDevVPN.")
+                    NativeSafetyNote("Custom tunnel values are in use (Tunnel settings on the home page) — they must match the loopback tunnel.")
                 }
             }
         }
@@ -489,7 +499,10 @@ struct FirstRunView: View {
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var canFinish: Bool { tunnel.isReady && pairingReady }
+    private var canFinish: Bool {
+        if ApplyMethodSettings.current == .hotd0g { return true }
+        return tunnel.isReady && pairingReady
+    }
 
     // MARK: - Actions
 
@@ -626,5 +639,29 @@ private struct FirstRunBackground: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Clash Mi profile document for the save picker
+
+private struct ClashMiProfileDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+
+    var text: String
+
+    init(text: String = ClashMiProfile.content()) {
+        self.text = text
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        if let data = configuration.file.regularFileContents {
+            text = String(data: data, encoding: .utf8) ?? ""
+        } else {
+            text = ""
+        }
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
     }
 }

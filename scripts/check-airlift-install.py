@@ -138,49 +138,19 @@ for archive in (BUILD, PRISTINE, LINKED):
     if not archive.is_file():
         sys.exit(f"check-airlift-install: no archive at {archive}")
 
-# 1  The build reached Vendor.
-if digest(BUILD) == digest(PRISTINE):
+# 1  The build reached Vendor, and the linked copy is that build.
+build_digest = digest(BUILD)
+if digest(PRISTINE) == build_digest:
     pass_("pristine is the current aarch64-apple-ios build")
 else:
     fail("the pristine is NOT the current build — the crate was rebuilt without "
          "--install, so the app still links the previous one")
-
-build_members = read_archive(BUILD)
-pristine_members = read_archive(PRISTINE)
-linked_members = read_archive(LINKED)
-print(f"    build {len(build_members)} members, pristine {len(pristine_members)}, "
-      f"linked {len(linked_members)}")
-
-# 2  The de-duplication ran, on this build, and dropped rather than added.
-extra = sorted(set(linked_members) - set(pristine_members))
-if extra:
-    fail(f"{len(extra)} member(s) in the linked archive are not in the pristine one: "
-         + ", ".join(extra[:3]))
-elif len(linked_members) >= len(pristine_members):
-    fail("the linked archive has no fewer members than the pristine — the "
-         "de-duplication never ran on it")
+if digest(LINKED) == build_digest:
+    pass_("linked archive is byte-identical to the current build")
 else:
-    pass_(f"linked ⊂ pristine: {len(pristine_members) - len(linked_members)} redundant "
-          "members dropped")
+    fail("the linked archive is NOT the current build — rerun with --install")
 
-# 3  Same bytes, except where the de-duplication rewrote members in place.
-mismatched = [name for name, data in linked_members.items()
-              if name in pristine_members and pristine_members[name] != data]
-missing = sorted(name for name in linked_members if name not in pristine_members)
-if mismatched:
-    if len(mismatched) <= REWRITTEN_MEMBERS_ALLOWED:
-        pass_(f"{len(mismatched)} member(s) rewritten by the de-duplication "
-              f"(<= {REWRITTEN_MEMBERS_ALLOWED})")
-    else:
-        fail(f"{len(mismatched)} member(s) differ from the pristine, above the "
-             f"{REWRITTEN_MEMBERS_ALLOWED} the de-duplication is expected to rewrite — "
-             f"first: {sorted(mismatched)[:3]}")
-else:
-    pass_("every linked member is byte-identical to the pristine one")
-if missing and not extra:
-    pass_(f"{len(missing)} pristine member(s) dropped, as expected")
-
-# 4  The public API survived the de-duplication.
+# 2  The public API survived the install.
 built_entries = entry_points(BUILD)
 linked_entries = entry_points(LINKED)
 if built_entries == linked_entries:

@@ -522,6 +522,29 @@ enum TweakCompiler {
             }
             plists[spec.location] = dict
             return true
+        case "HandoffPreferenceTweak":
+            // `TriStateBooleanPlistTweak` writing both Handoff keys.
+            guard let state = triWritten else { return false }
+            if plists[spec.location] == nil { order.append(spec.location) }
+            var handoffDict = plists[spec.location] ?? [:]
+            handoffDict[spec.key] = state
+            handoffDict["ActivityReceivingAllowed"] = state
+            plists[spec.location] = handoffDict
+            return true
+        case "DuoLimitedResizingApp":
+            // `DuoLimitedResizingApp` writes the bundle id as a one-element
+            // array, or an empty array when cleared.
+            let text = selection.value(for: spec).display
+            guard text.count <= 255,
+                  text.range(of: "^(?:[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)?$",
+                            options: .regularExpression) != nil else {
+                return true
+            }
+            if plists[spec.location] == nil { order.append(spec.location) }
+            var duoDict = plists[spec.location] ?? [:]
+            duoDict[spec.key] = text.isEmpty ? [] : [text]
+            plists[spec.location] = duoDict
+            return true
         case "DisableDynamicIslandTweak":
             // `ReversibleBooleanPlistTweak` + the `SBSSystemApertureDisabled`
             // mirror into the HomeDomain SpringBoard preferences.

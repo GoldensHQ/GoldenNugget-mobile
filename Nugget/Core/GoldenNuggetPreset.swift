@@ -68,19 +68,22 @@ struct GoldenNuggetPreset {
     /// `import_preset` applies (a document with neither `tweaks` nor `metadata`
     /// is not one).
     static func parse(_ data: Data) throws -> GoldenNuggetPreset {
-        let root: Any
-        do {
-            root = try JSONSerialization.jsonObject(with: data, options: [])
-        } catch {
-            throw GoldenNuggetError("autosave.json: not valid JSON (\(error.localizedDescription))")
+        // JSON first (the native storage format).  A v3 preset arrives as YAML
+        // text, so fall back to the YAML reader when JSON decoding fails.
+        if let object = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] {
+            guard object["tweaks"] != nil || object["metadata"] != nil else {
+                throw GoldenNuggetError("autosave.json: no \"tweaks\" or \"metadata\" — not a GoldenNugget preset")
+            }
+            return GoldenNuggetPreset(metadata: parseMetadata(object["metadata"]),
+                                      entries: parseEntries(object["tweaks"]))
         }
-        guard let object = root as? [String: Any] else {
-            throw GoldenNuggetError("autosave.json: top level is not a JSON object")
+        guard let text = String(data: data, encoding: .utf8),
+              let object = YAMLPresetParser.parse(text) else {
+            throw GoldenNuggetError("preset: not valid JSON or YAML")
         }
         guard object["tweaks"] != nil || object["metadata"] != nil else {
-            throw GoldenNuggetError("autosave.json: no \"tweaks\" or \"metadata\" — not a GoldenNugget preset")
+            throw GoldenNuggetError("preset: no \"tweaks\" or \"metadata\" — not a GoldenNugget preset")
         }
-
         return GoldenNuggetPreset(metadata: parseMetadata(object["metadata"]),
                                   entries: parseEntries(object["tweaks"]))
     }
@@ -219,7 +222,7 @@ enum GoldenNuggetPresetImport {
         "Templates": "templates — a .batter file is chosen on the Templates page, "
             + "not carried by a preset (the reference's own `templates` entry is a "
             + "list of asset names this port has no store for)",
-        "StatusBar": "Status Bar — needs the StatusBarOverrideData struct over CFFI",
+        "StatusBar": "Status Bar — its overrides are edited on the Status Bar page and are not carried by a tweak preset",
         "IconThemes": "Icon Themes — needs the icon asset store",
         "ClearScreenTimeAgentPlist": "daemons page — a NullifyFileTweak writing an empty plist",
     ]

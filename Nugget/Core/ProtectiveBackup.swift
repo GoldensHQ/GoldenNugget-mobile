@@ -16,6 +16,7 @@ enum ProtectiveBackup {
     static func run(
         backupRoot: URL,
         udid: String,
+        includePosterBoard: Bool = false,
         onProgress: ((Double) -> Void)? = nil
     ) async throws {
         try requireFreeSpace(at: backupRoot)
@@ -66,7 +67,15 @@ enum ProtectiveBackup {
                             + "(wiping it would force a full re-upload)")
                     }
                     let dir = AppPaths.deviceDir(backupRoot: backupRoot, udid: udid)
-                    try HostManifests.ensure(deviceDir: dir, udid: udid, isFullBackup: true)
+                    var manifestApps: [String: [String: Any]]? = nil
+                    if includePosterBoard {
+                        // Best effort: registration makes AppDomain-com.apple.PosterBoard
+                        // resolvable if the device references it during backup/restore.
+                        if let entry = try? await Minimuxer.shared().appFactoryEntry(bundleId: PosterBoard.bundleID) {
+                            manifestApps = [PosterBoard.bundleID: entry]
+                        }
+                    }
+                    try HostManifests.ensure(deviceDir: dir, udid: udid, isFullBackup: true, applications: manifestApps)
                     try HostManifests.writeSQLiteManifest(deviceDir: dir, ios27: true)
                     AppLog.write("host manifests ready: full backup, Manifest.db written "
                         + "(\((dir.appendingPathComponent("Manifest.db")).path))")
@@ -91,12 +100,28 @@ enum ProtectiveBackup {
                     probe: { await Diagnostics.deviceLivenessProbe() },
                     handshakeSilent: { RustLog.deviceSilentAtHandshake() }
                 ) {
+                    var applications: [String: [String: Any]]? = nil
+                    if includePosterBoard {
+                        do {
+                            let entry = try await minimuxer.appFactoryEntry(bundleId: PosterBoard.bundleID)
+                            applications = [PosterBoard.bundleID: entry]
+                            AppLog.write("protective backup: including PosterBoard container in factory info")
+                        } catch {
+                            AppLog.write("protective backup: PosterBoard factory entry unavailable (\(error.localizedDescription)); continuing without container")
+                        }
+                    }
+
                     try await minimuxer.backupBackup(
                         backupRoot: backupRoot.path(percentEncoded: false),
                         sourceIdentifier: udid,
-                        skipAppContainers: true,
+                        skipAppContainers: applications == nil,
+                        applications: applications,
+                        factoryInfo: try await minimuxer.backupFactoryInfo(
+                            sourceIdentifier: udid,
+                            applications: applications),
                         shouldPreserve: { deviceName, file in
-                            let keep = isMetadataFile(file) || isProtectiveFile(deviceName)
+                            let keep = isMetadataFile(file)
+                                || isProtectiveFile(deviceName, includePosterBoard: includePosterBoard)
                             trace.note(file: file, domain: deviceName, keep: keep)
                             return keep
                         },
@@ -294,55 +319,119 @@ enum ProtectiveBackup {
 // MARK: - The protective keep-set (mirrors GoldenNugget's filter)
 
 extension ProtectiveBackup {
-    /// Returns true if a device-side backup upload name belongs to the protective
-    /// keep-set.  Photos, videos, keychain, and everything else is drained
-    /// mid-stream and never written to disk.
-    static func isProtectiveFile(_ deviceName: String) -> Bool {
-        let name = normDeviceName(deviceName)
+    private static let posterBoardDomain = "AppDomain-com.apple.PosterBoard"
+    private static let posterBoardDatabaseName = "PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3"
 
-        // Backup metadata files — the device uploads these in the same stream;
-        // they MUST always be preserved or the backup is un-restorable.
+    /// Domains whose rows are kept whole in the protective manifest.
+    ///
+    /// Media domains are intentionally absent: Mobile owns photo/video backup via
+    /// `PHPhotoLibrary` (`PhotoMediaBackup`), so protective mobilebackup2 must not
+    /// upload or retain CameraRoll/MediaDomain payloads.
+    private static let protectiveDomains: Set<String> = [
+        "MessagesDomain",
+        "AddressBookDomain",
+        "KeyboardDomain",
+    ]
+
+    /// HomeDomain prefixes holding Apple ID account data and user settings.
+    private static let appleIDPrefixes = [
+        "Library/Accounts",               // Accounts3.sqlite
+        "Library/ConfigurationProfiles",  // configuration profiles
+        "Library/Preferences",            // user settings (dark mode, wallpaper, …)
+    ]
+    /// SpringBoard's home-screen layout and icon state.
+    private static let springBoardPrefixes = ["Library/SpringBoard"]
+    /// Watch pairing state.
+    private static let watchStatePrefixes = [
+        "Library/DeviceRegistry",
+        "Library/DeviceRegistry.state",
+    ]
+    /// Keyboard state.
+    private static let keyboardPrefixes = ["Library/Keyboard"]
+    /// Control Center module layout — not covered by the prefix above.
+    private static let controlCenterPrefixes = ["Library/ControlCenter"]
+    /// The Shortcuts app's own store.
+    private static let shortcutsPrefixes = ["Library/Shortcuts"]
+    /// Safari "Add to Home Screen" web clips, and the PWA data that rides along.
+    private static let webClipsPrefixes = ["Library/WebClips"]
+    private static let webAppPrefixes = ["Library/WebApp"]
+    private static let webkitWebsiteDataPrefixes = ["Library/WebKit/WebsiteData"]
+    /// The contacts database.
+    private static let addressBookPrefixes = ["Library/AddressBook"]
+    /// Per-app authorization and notification state (TCC + notification settings).
+    private static let permissionStatePrefixes = [
+        "Library/TCC",
+        "Library/UserNotifications",
+        "Library/BulletinBoard",
+    ]
+
+    /// Inside the protective HomeDomain scope but written by the tweak pass
+    /// itself — restoring the stale copy would undo the applied tweak.
+    private static let skipPathPrefixes = [
+        "Library/SpringBoard/statusBarOverrides",          // iOS ≤26 classic struct
+        "Library/SpringBoard/StatusBarOverrides.archive",  // iOS 27+ NSKeyedArchiver record
+    ]
+
+    /// Files iOS manages internally and rejects when a sparse backup carries
+    /// them with the wrong metadata.
+    private static let skipFiles: Set<String> = [
+        "keychain-backup.plist",     // iOS validates the protection class, rejects flags=4
+        ".GlobalPreferences.plist",
+    ]
+
+    private static let preferenceParents: [String: Set<String>] = [
+        "HomeDomain": ["", "Library", "Library/Preferences"],
+        "ManagedPreferencesDomain": ["", "mobile", "root"],
+        "SystemPreferencesDomain": ["", "FeatureFlags"],
+        "DatabaseDomain": ["", "com.apple.xpc.launchd"],
+    ]
+
+    /// Returns true if a device-side backup upload name belongs to the protective
+    /// keep-set. Photos/videos are excluded from protective mobilebackup2 because
+    /// `PhotoMediaBackup` owns them through `PHPhotoLibrary`.
+    static func isProtectiveFile(_ deviceName: String,
+                                 includePhotos: Bool = false,
+                                 includePosterBoard: Bool = false,
+                                 includeKeychain: Bool = false,
+                                 includePermissionState: Bool = true) -> Bool {
+        let name = normDeviceName(deviceName)
         if isMetadataFile(name) { return true }
 
-        // SystemPreferencesDomain / MessagesDomain — keep both.
-        if domainMatch(name, "SystemPreferencesDomain") ||
-            domainMatch(name, "MessagesDomain") {
+        if isPreferenceUpload(name) { return true }
+
+        for domain in ["SystemPreferencesDomain", "MessagesDomain", "AddressBookDomain", "KeyboardDomain"] {
+            if domainMatch(name, domain) { return true }
+        }
+        if treeMatch(name, "preferences") { return true }
+        if treeMatch(name, "Library/Messages", "Library/SMS", "Library/MessagesMetaData") { return true }
+
+        if includeKeychain && (domainMatch(name, "KeychainDomain") || treeMatch(name, "Keychains")) {
             return true
         }
 
-        // iOS 27 raw tree: message data
-        if treeMatch(name, "Library/Messages",
-                     "Library/SMS",
-                     "Library/MessagesMetaData") {
-            return true
+        let homePrefixes = appleIDPrefixes
+            + springBoardPrefixes
+            + watchStatePrefixes
+            + keyboardPrefixes
+            + controlCenterPrefixes
+            + shortcutsPrefixes
+            + webClipsPrefixes
+            + webAppPrefixes
+            + webkitWebsiteDataPrefixes
+            + addressBookPrefixes
+            + (includePermissionState ? permissionStatePrefixes : [])
+        for prefix in homePrefixes where pathMatch(name, prefix) { return true }
+
+        if includePhotos {
+            if domainMatch(name, "CameraRollDomain") || domainMatch(name, "MediaDomain") { return true }
+            if treeMatch(name, "Media") { return true }
         }
 
-        // HomeDomain selective paths
-        //
-        // Split out of the `for … in` header: the concatenated array literal
-        // there defeats the Swift 6 type-checker under -O, so collect the
-        // prefixes once and iterate the flat array.
-        let homePrefixes = [
-            "Library/Accounts",
-            "Library/ConfigurationProfiles",
-            "Library/Preferences",
-            "Library/SpringBoard",
-            "Library/ControlCenter",
-            "Library/Shortcuts",
-            "Library/WebClips",
-            "Library/WebApp",
-            "Library/WebKit/WebsiteData",
-            "Library/AddressBook",
-        ]
-        for prefix in homePrefixes {
-            if pathMatch(name, prefix) { return true }
-        }
-
+        if includePosterBoard && posterBoardUploadMatch(name) { return true }
         return false
     }
 
-    /// Backup metadata files always preserved regardless of the keep-set,
-    /// mirroring pymobiledevice3's BACKUP_METADATA_FILES.
+    /// Backup metadata files always preserved regardless of the keep-set.
     static func isMetadataFile(_ name: String) -> Bool {
         let base = name.split(separator: "/").last.map(String.init) ?? name
         return ["Info.plist", "Manifest.plist", "Manifest.db",
@@ -389,165 +478,146 @@ extension ProtectiveBackup {
         }
         return n
     }
-}
 
-// MARK: - The protective keep-set in MANIFEST coordinates
-//
-// A port of GoldenNugget's `_is_protective_file` / `_keep_protective_entry`
-// (`src/restore/protective.py`), which is the keep-set the PRUNE uses.  It is
-// called with production's `include_keychain: false` (see
-// `clean_backup_for_restore`'s only real caller) and with photos **off**, which
-// is the one argument this port no longer mirrors: `CameraRollDomain` and
-// `MediaDomain` were dropped from `protectiveDomains` below, so a protective
-// run no longer re-collects a second copy of every picture on every run.
-// `isProtectiveFile` above already behaved that way — it never matched a media
-// domain — so the two predicates now agree.
-//
-// Two predicates exist on purpose, in both codebases: `isProtectiveFile` above
-// matches a **device-side upload name** and drives the mid-stream filter, while
-// this one matches the `(domain, relativePath)` pair a **Manifest.db row**
-// carries and drives the prune.  They are not interchangeable — the whole reason
-// this port exists is that the prune used to have no predicate at all and used
-// "the payload is on disk" as a proxy for one.
-
-extension ProtectiveBackup {
-    /// Domains whose rows are kept whole.
-    /// Restored to the `a351d89` set minus `MediaDomain`, which is the one
-    /// thing deliberately left out: it is photo metadata (PhotoData,
-    /// PhotoStream), not pictures, and it is the half that cannot be listed over
-    /// AFC (`PhotoData/UBF` fails with PERM_DENIED on iOS 27). Bulk media goes
-    /// over AFC instead, from `AfcMediaBackup`.
-    private static let protectiveDomains: Set<String> = [
-        "CameraRollDomain",   // actual photos and videos (DCIM/)
-        "MessagesDomain",     // iMessage / SMS / MMS
-    ]
-
-    /// HomeDomain prefixes holding Apple ID account data and user settings.
-    private static let appleIDPrefixes = [
-        "Library/Accounts",               // Accounts3.sqlite
-        "Library/ConfigurationProfiles",  // configuration profiles
-        "Library/Preferences",            // user settings (dark mode, wallpaper, …)
-    ]
-    /// SpringBoard's home-screen layout and icon state.
-    private static let springBoardPrefixes = ["Library/SpringBoard"]
-    /// Control Center module layout — not covered by the prefix above.
-    private static let controlCenterPrefixes = ["Library/ControlCenter"]
-    /// The Shortcuts app's own store.
-    private static let shortcutsPrefixes = ["Library/Shortcuts"]
-    /// Safari "Add to Home Screen" web clips, and the PWA data that rides along.
-    private static let webClipsPrefixes = ["Library/WebClips"]
-    private static let webAppPrefixes = ["Library/WebApp"]
-    private static let webkitWebsiteDataPrefixes = ["Library/WebKit/WebsiteData"]
-    /// The contacts database.
-    private static let addressBookPrefixes = ["Library/AddressBook"]
-
-    /// Inside the protective HomeDomain scope but written by the tweak pass
-    /// itself — restoring the stale copy would undo the applied tweak.
-    ///
-    /// Both spellings, and the capital one is a separate entry on purpose. The
-    /// classic record is `statusBarOverrides` (lower-case s) and the iOS 27
-    /// record is `StatusBarOverrides.archive` (capital S) — and `startsWith`
-    /// below is a plain prefix test, deliberately, so the lower-case prefix does
-    /// **not** match the archive. Without this entry Phase 1 captures the
-    /// override the run just applied and Phase 3 hands the stale value straight
-    /// back, i.e. a status bar reset looks like it did nothing on iOS 27.
-    private static let skipPathPrefixes = [
-        "Library/SpringBoard/statusBarOverrides",          // iOS ≤26 classic struct
-        "Library/SpringBoard/StatusBarOverrides.archive",  // iOS 27+ NSKeyedArchiver record
-    ]
-
-    /// Files iOS manages internally and rejects when a sparse backup carries
-    /// them with the wrong metadata.  `.GlobalPreferences.plist` is written
-    /// separately by the tweak pass, so restoring a stale one would clobber it.
-    private static let skipFiles: Set<String> = [
-        "keychain-backup.plist",     // iOS validates the protection class, rejects flags=4
-        ".GlobalPreferences.plist",
-    ]
-
-    /// `_is_protective_file(domain, relative_path, include_photos: false,
-    /// include_keychain: false)` — photos off, because `MediaVault` owns the
-    /// media now.
-    static func isProtectiveEntry(domain: String, relativePath: String) -> Bool {
-        let filename = relativePath.split(separator: "/").last.map(String.init) ?? relativePath
-        // `keychain-backup.plist` is only let through when the backup is
-        // encrypted, which `include_keychain` encodes — and it is false here, the
-        // same as GoldenNugget's production call.
-        if skipFiles.contains(filename) { return false }
-
+    private static func isPreferenceFile(domain: String, relativePath: String) -> Bool {
+        let path = relativePath.hasPrefix("/") ? String(relativePath.dropFirst()) : relativePath
         if domain == "HomeDomain" {
-            for prefix in skipPathPrefixes where startsWith(relativePath, prefix) { return false }
-            let groups = [appleIDPrefixes, springBoardPrefixes, controlCenterPrefixes,
-                          shortcutsPrefixes, webClipsPrefixes, webAppPrefixes,
-                          webkitWebsiteDataPrefixes, addressBookPrefixes]
-            for group in groups {
-                for prefix in group where startsWith(relativePath, prefix) { return true }
-            }
-            return false
+            return path.hasPrefix("Library/Preferences/") && path.hasSuffix(".plist")
         }
-
-        return protectiveDomains.contains(domain)
-    }
-
-    /// `_keep_protective_entry` — the row-level wrap.
-    static func keepsRow(domain: String, relativePath: String) -> Bool {
-        if !domain.isEmpty, !relativePath.isEmpty,
-           isProtectiveEntry(domain: domain, relativePath: relativePath)
-            || domain == "SystemPreferencesDomain" {
-            return true
+        if domain == "ManagedPreferencesDomain" {
+            return path.hasSuffix(".plist")
         }
-        // The domain ROOT row.  GoldenNugget's comment: "without it the restore
-        // agent may skip the whole domain".
-        if relativePath.isEmpty,
-           domain == "SystemPreferencesDomain" || domain == "MessagesDomain" {
-            return true
+        if domain == "SystemPreferencesDomain" {
+            return path == "FeatureFlags/Global.plist"
+        }
+        if domain == "DatabaseDomain" {
+            return path == "com.apple.xpc.launchd/disabled.plist"
         }
         return false
     }
 
-    /// A stable fingerprint of the keep-set, so a retained baseline can tell
-    /// whether the rules that produced it still name the same files.
-    ///
-    /// `BackupBaseline` invalidates the baseline when this changes: a file the
-    /// rules did not name was drained and never stored, so a seeded manifest would
-    /// otherwise tell the device "unchanged, do not send" for exactly the files a
-    /// new rule wants, and they would never come back. Only the rule *inputs* are
-    /// hashed, in a fixed order, so the value is deterministic across runs; sets
-    /// are sorted first for the same reason.
+    private static func isPreferenceParent(domain: String, relativePath: String) -> Bool {
+        preferenceParents[domain]?.contains(relativePath) ?? false
+    }
+
+    private static func isPreferenceUpload(_ deviceName: String) -> Bool {
+        let tree = stripIOS27Root(deviceName)
+        for domain in ["HomeDomain", "ManagedPreferencesDomain", "SystemPreferencesDomain", "DatabaseDomain"] {
+            let prefix = domain + "/"
+            if tree.hasPrefix(prefix) {
+                return isPreferenceFile(domain: domain, relativePath: String(tree.dropFirst(prefix.count)))
+            }
+        }
+        let mapped: [(String, String, String)] = [
+            ("Library/Preferences/", "HomeDomain", "Library/Preferences/"),
+            ("Managed Preferences/", "ManagedPreferencesDomain", ""),
+            ("preferences/", "SystemPreferencesDomain", ""),
+            ("db/", "DatabaseDomain", ""),
+        ]
+        for (prefix, domain, relativePrefix) in mapped where tree.hasPrefix(prefix) {
+            return isPreferenceFile(domain: domain, relativePath: relativePrefix + String(tree.dropFirst(prefix.count)))
+        }
+        return false
+    }
+
+    private static func posterBoardUploadMatch(_ deviceName: String) -> Bool {
+        let name = normDeviceName(deviceName)
+        if domainMatch(name, posterBoardDomain) { return true }
+        let stripped = stripIOS27Root(name)
+        return stripped.contains(posterBoardDomain + "/") || stripped.contains(posterBoardDatabaseName)
+    }
+}
+
+// MARK: - The protective keep-set in MANIFEST coordinates
+
+extension ProtectiveBackup {
+    /// Manifest-row predicate. Media domains are excluded by default because
+    /// `PHPhotoLibrary` owns Mobile media backup/restore.
+    static func isProtectiveEntry(domain: String,
+                                  relativePath: String,
+                                  includePhotos: Bool = false,
+                                  includeKeychain: Bool = false,
+                                  includePermissionState: Bool = true) -> Bool {
+        let filename = relativePath.split(separator: "/").last.map(String.init) ?? relativePath
+        if skipFiles.contains(filename) && !(includeKeychain && filename == "keychain-backup.plist") {
+            return false
+        }
+        if isPreferenceFile(domain: domain, relativePath: relativePath) { return true }
+        if domain == "KeyboardDomain" { return true }
+
+        if domain == "HomeDomain" {
+            for prefix in skipPathPrefixes where startsWith(relativePath, prefix) { return false }
+            for prefix in appleIDPrefixes where startsWith(relativePath, prefix) { return true }
+            for prefix in springBoardPrefixes where startsWith(relativePath, prefix) { return true }
+            for root in watchStatePrefixes where relativePath == root || relativePath.hasPrefix(root + "/") { return true }
+            for root in keyboardPrefixes where relativePath == root || relativePath.hasPrefix(root + "/") { return true }
+            for prefix in controlCenterPrefixes where startsWith(relativePath, prefix) { return true }
+            for prefix in shortcutsPrefixes where startsWith(relativePath, prefix) { return true }
+            for prefix in webClipsPrefixes where startsWith(relativePath, prefix) { return true }
+            for prefix in webAppPrefixes where startsWith(relativePath, prefix) { return true }
+            for prefix in webkitWebsiteDataPrefixes where startsWith(relativePath, prefix) { return true }
+            for prefix in addressBookPrefixes where startsWith(relativePath, prefix) { return true }
+            if includePermissionState {
+                for prefix in permissionStatePrefixes where startsWith(relativePath, prefix) { return true }
+            }
+            return false
+        }
+
+        if includePhotos && (domain == "CameraRollDomain" || domain == "MediaDomain") { return true }
+        if includeKeychain && domain == "KeychainDomain" { return true }
+        return protectiveDomains.contains(domain)
+    }
+
+    /// `_keep_protective_entry` — the row-level wrap.
+    static func keepsRow(domain: String,
+                         relativePath: String,
+                         includePhotos: Bool = false,
+                         includeKeychain: Bool = false,
+                         includePermissionState: Bool = true) -> Bool {
+        if isPreferenceParent(domain: domain, relativePath: relativePath) { return true }
+        if !domain.isEmpty, !relativePath.isEmpty,
+           isProtectiveEntry(domain: domain, relativePath: relativePath,
+                              includePhotos: includePhotos, includeKeychain: includeKeychain,
+                              includePermissionState: includePermissionState)
+            || domain == "SystemPreferencesDomain" {
+            return true
+        }
+        if relativePath.isEmpty,
+           domain == "SystemPreferencesDomain" || domain == "MessagesDomain" || domain == "KeyboardDomain" {
+            return true
+        }
+        if includeKeychain, relativePath.isEmpty, domain == "KeychainDomain" { return true }
+        return false
+    }
+
     static var keepSetHash: String {
         var parts: [String] = protectiveDomains.sorted().map { "domain:\($0)" }
         let groups: [(String, [String])] = [
             ("appleID", appleIDPrefixes),
             ("springBoard", springBoardPrefixes),
+            ("watchState", watchStatePrefixes),
+            ("keyboard", keyboardPrefixes),
             ("controlCenter", controlCenterPrefixes),
             ("shortcuts", shortcutsPrefixes),
             ("webClips", webClipsPrefixes),
             ("webApp", webAppPrefixes),
             ("webkitWebsiteData", webkitWebsiteDataPrefixes),
             ("addressBook", addressBookPrefixes),
+            ("permissionState", permissionStatePrefixes),
         ]
-        for (label, group) in groups {
-            parts.append(contentsOf: group.map { "\(label):\($0)" })
-        }
+        for (label, group) in groups { parts.append(contentsOf: group.map { "\(label):\($0)" }) }
         parts.append(contentsOf: skipPathPrefixes.map { "skip:\($0)" })
         parts.append(contentsOf: skipFiles.sorted().map { "skipFile:\($0)" })
-        // The domain-root rows `keepsRow` admits are part of the set too.
         parts.append("root:SystemPreferencesDomain")
         parts.append("root:MessagesDomain")
+        parts.append("root:KeyboardDomain")
+        parts.append("prefs:HomeDomain.Library/Preferences/*.plist")
+        parts.append("prefs:ManagedPreferencesDomain.*.plist")
+        parts.append("prefs:SystemPreferencesDomain.FeatureFlags/Global.plist")
+        parts.append("prefs:DatabaseDomain.com.apple.xpc.launchd/disabled.plist")
         return ManifestStore.sha1Hex(parts.joined(separator: "\n"))
     }
 
-    /// Python's `str.startswith(prefix)` — a plain prefix test, deliberately
-    /// WITHOUT a path-boundary check.
-    ///
-    /// A first version added `path == prefix || path.hasPrefix(prefix + "/")`,
-    /// which is the tidier rule and is NOT what the reference does: GoldenNugget
-    /// writes `relative_path.startswith(...)`, so `Library/SpringBoardX/Foo`
-    /// matches `Library/SpringBoard`.  A differential run over 34,936 real
-    /// `(domain, relativePath)` pairs from an actual device backup found exactly
-    /// that one disagreement — and the direction matters.  A prune that keeps a
-    /// path it did not have to keep is harmless; one that drops a path the
-    /// device expects is what produces MBErrorDomain/205.  So the loose test is
-    /// also the safe one, and matching the reference beats improving it.
     private static func startsWith(_ path: String, _ prefix: String) -> Bool {
         path.hasPrefix(prefix)
     }

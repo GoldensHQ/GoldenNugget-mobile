@@ -293,6 +293,16 @@ func mbFileBlobInode(_ data: Data) -> Int? {
     (mbFileBlobObject(data)?["InodeNumber"] as? NSNumber)?.intValue
 }
 
+/// The declared payload size from a row's `MBFile` blob, or nil when absent/unreadable.
+///
+/// `Manifest.db` rows can outlive a payload when an upload was drained but the
+/// device still recorded the row. A 0-byte placeholder is then "present" on disk
+/// while the row declares a real size — the shape that makes the restore agent
+/// answer `MBErrorDomain/205`.
+func mbFileBlobSize(_ data: Data) -> Int? {
+    (mbFileBlobObject(data)?["Size"] as? NSNumber)?.intValue
+}
+
 /// How a blob's values are *encoded*, not just which keys they are under.
 ///
 /// `mbFileBlobKeys` compares key sets, and that is not enough on its own — which
@@ -316,6 +326,31 @@ func mbFileBlobShape(_ data: Data) -> String {
     let mode = (entry["Mode"] as? NSNumber)?.intValue
     return "mode=\(mode.map(String.init) ?? "UNREADABLE") "
         + "reference-valued keys=[\(references.joined(separator: ","))]"
+}
+
+/// Rewrite only the `Size` a row's `MBFile` blob declares, keeping every other
+/// field (inode, mode, ownership, protection, extended attributes, digest) as
+/// the device wrote it.
+///
+/// The device records `Size` when it enumerates a file, then streams the payload
+/// later.  A live SQLite database can grow or checkpoint in between, so the
+/// payload that lands on disk is valid and its `Digest` matches, while `Size`
+/// still names an earlier page count.  Repairing `Size` to the bytes actually
+/// stored makes the manifest agree with the payload the device will receive.
+func patchMBFileSize(_ donor: Data, size: Int) throws -> Data {
+    guard var plist = try PropertyListSerialization.propertyList(from: donor, format: nil) as? [String: Any],
+          var objects = plist["$objects"] as? [Any],
+          let index = objects.firstIndex(where: { entry in
+              guard let entry = entry as? [String: Any] else { return false }
+              return entry["Birth"] != nil || entry["Mode"] != nil
+          }),
+          var root = objects[index] as? [String: Any], root["Size"] != nil else {
+        throw MBFileMetadataError("Backup file metadata could not be read; restore stopped.")
+    }
+    root["Size"] = size
+    objects[index] = root
+    plist["$objects"] = objects
+    return try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
 }
 
 private struct MBFileMetadataError: LocalizedError {

@@ -18,12 +18,12 @@ final class RegressionSuite {
         do { try await body(); completed.append(name) }
         catch { failures.append("\(name): \(error)") }
     }
-    func resetStore(_ label: String) throws -> IdeviceGateway {
+    func resetStore(_ label: String) throws -> SimpleIDeviceGateway {
         AppPaths.root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RegressionData/\(label)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: AppPaths.root, withIntermediateDirectories: true)
-        let gateway = IdeviceGateway()
-        Minimuxer.shared().ideviceGateway = gateway
+        let gateway = SimpleIDeviceGateway()
+        Minimuxer.shared().simpleIDeviceGateway = gateway
         // Each scenario gets a fresh photo library double as well as a fresh
         // AFC gateway; the shipping build installs Photos instead.
         fakePhotos = FakePhotosService()
@@ -343,16 +343,16 @@ final class RegressionSuite {
             }
             let theme = PasscodeThemeInfo(name: "Regression", filePath: "unused", fileCount: 1,
                                           keysPreview: [:], rawKeyData: ["0": png])
-            Airlift.attempts = 0; Airlift.successesAllowed = 0
+            Hotd0g.attempts = 0; Hotd0g.successesAllowed = 0
             do {
                 try await PasscodeThemeEngine.apply(theme: theme, language: .en, weight: .regularOnly,
-                    pairingPath: "unused", log: { _ in }, progress: { _ in })
+                    log: { _ in }, progress: { _ in })
                 self.check(false, "total keypad failure must throw")
             } catch {}
-            Airlift.attempts = 0; Airlift.successesAllowed = 1
+            Hotd0g.attempts = 0; Hotd0g.successesAllowed = 1
             try await PasscodeThemeEngine.apply(theme: theme, language: .en, weight: .regularOnly,
-                pairingPath: "unused", log: { _ in }, progress: { _ in })
-            self.check(Airlift.attempts > 1, "all cache locations attempted")
+                log: { _ in }, progress: { _ in })
+            self.check(Hotd0g.attempts > 1, "all cache locations attempted")
         }
         await run("legacy secret logs removed without touching pairing record") {
             _ = try self.resetStore("log-privacy")

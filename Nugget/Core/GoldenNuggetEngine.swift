@@ -3,7 +3,7 @@ import Minimuxer
 import SwiftUI
 
 /// An error whose message is meant for the operator, not for a stack trace.
-struct GoldenNuggetError: Error, LocalizedError {
+struct GoldenNuggetError: Error, LocalizedError, Sendable {
     let message: String
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
@@ -45,6 +45,13 @@ class GoldenNuggetEngine {
 
     func log(_ msg: String) {
         AppLog.shared.log(msg)
+    }
+
+    /// Keep Hotd0g's UI error short: log full details per file, but summarize
+    /// the failing names with a small cap.
+    private func hotd0gShortList(_ names: [String], limit: Int = 3) -> String {
+        let shown = names.prefix(limit).joined(separator: ", ")
+        return names.count > limit ? "\(shown), +\(names.count - limit) more" : shown
     }
 
     /// Run `body` under `label`, writing a failure into the log before it escapes.
@@ -125,7 +132,7 @@ class GoldenNuggetEngine {
         let path = AppPaths.rustLog.path
 
         let rc: Int32
-        if let gateway = Minimuxer.shared().ideviceGateway {
+        if let gateway = Minimuxer.shared().simpleIDeviceGateway {
             rc = gateway.enableRustFileLogging(to: path)
         } else {
             rc = -99
@@ -138,7 +145,7 @@ class GoldenNuggetEngine {
         case -1:  meaning = "file error — path rejected by Rust"
         case -2:  meaning = "already initialized — a previous idevice_init_logger call won, Rust logs stay on console(Error) and never reach the file"
         case -3:  meaning = "invalid path string"
-        case -99: meaning = "no ideviceGateway available"
+        case -99: meaning = "no simpleIDeviceGateway available"
         default:  meaning = "unknown"
         }
         log("rust log → \(path): rc=\(rc) (\(meaning))")
@@ -387,19 +394,15 @@ class GoldenNuggetEngine {
         }
 
         // The apply mode picks the mechanism, and it is the user's choice: the
-        // backup path below and the AirLift path install the same wallpapers two
-        // different ways, and neither can stand in for the other. The mode's
+        // backup path below and the direct Hotd0g path install the same wallpapers
+        // two different ways, and neither can stand in for the other. The mode's
         // constraints are checked *here*, before `prepareRun`, so a selection the
         // chosen mode cannot honour fails without paying for a tunnel first.
-        let modeIdentity = await DeviceIdentity.read()
-        let posterBoardMode = PosterBoardApplyModeSettings.resolved(
-            deviceVersion: modeIdentity.version.isEmpty ? deviceVersion : modeIdentity.version,
-            buildVersion: modeIdentity.buildVersion)
+        let posterBoardMode = PosterBoardApplyModeSettings.resolved()
         let hasPosterBoardTemplates = templates.templates.contains { $0.isPosterBoard && !$0.requiresSparserestore }
-        if (posterBoard.isActive || hasPosterBoardTemplates) && posterBoardMode == .airlift {
-            try checkAirliftCanApply(posterBoard: posterBoard,
-                templates: templates.templates.filter { $0.isPosterBoard && !$0.requiresSparserestore },
-                deviceVersion: deviceVersion, buildVersion: modeIdentity.buildVersion)
+        if (posterBoard.isActive || hasPosterBoardTemplates) && posterBoardMode == .hotd0g {
+            try checkHotd0gCanApply(posterBoard: posterBoard,
+                templates: templates.templates.filter { $0.isPosterBoard && !$0.requiresSparserestore })
         }
 
         // A reset and a wallpaper selection cannot ride the same run, and the
@@ -481,6 +484,90 @@ class GoldenNuggetEngine {
             }
         }
 
+        // Hotd0g applies the compiled payloads straight to the device filesystem,
+        // with no backup, no tunnel and no pairing record.  The rest of the run
+        // (PosterBoard, templates, protective backup) is minimuxer territory and
+        // is skipped on this path.
+        if ApplyMethodSettings.current == .hotd0g {
+            let payloads = Hotd0g.payloadsForWrite(
+                skipSetup.payloads + tweakPayloads + statusBarPayloads)
+            guard !payloads.isEmpty else {
+                throw GoldenNuggetError("Nothing to apply: no tweak is enabled.")
+            }
+            log("Hotd0g: writing \(payloads.count) payload(s) directly")
+            var written = 0
+            var reachable = 0
+            var unreachablePaths: [String] = []
+            var failedNames: [String] = []
+            for payload in payloads {
+                guard let path = TweakDomainMap.absolutePath(domain: payload.domain,
+                                                            relativePath: payload.relativePath) else {
+                    let msg = "\(payload.label): no device path for domain \(payload.domain)"
+                    log("  ⚠️ \(msg)")
+                    failedNames.append(payload.label)
+                    continue
+                }
+                guard Hotd0g.isReachable(path: path) else {
+                    unreachablePaths.append(path)
+                    log("  ↷ skip \(path): \(Hotd0g.unreachableArea(path: path)) — outside Hotd0g's reach")
+                    continue
+                }
+                reachable += 1
+                let data: Data
+                do { data = try payload.bytes() }
+                catch {
+                    let msg = "\(payload.label): \((error as? GoldenNuggetError)?.message ?? error.localizedDescription)"
+                    log("  ⚠️ \(msg)")
+                    failedNames.append(URL(fileURLWithPath: path).lastPathComponent)
+                    continue
+                }
+                do {
+                    try await Hotd0g.write(path: path, data: data)
+                    log("  → \(path) (\(data.count) B)")
+                    written += 1
+                } catch {
+                    let msg = "\(path): \((error as? GoldenNuggetError)?.message ?? error.localizedDescription)"
+                    log("  ❌ \(msg)")
+                    failedNames.append(URL(fileURLWithPath: path).lastPathComponent)
+                }
+            }
+            let skippedCount = unreachablePaths.count
+            guard written > 0 else {
+                if reachable == 0 {
+                    let areas = Hotd0g.unreachableSummary(unreachablePaths)
+                    throw GoldenNuggetError(
+                        "Hotd0g can't write any selected file. It only reaches "
+                        + Hotd0g.reachableRootDescription
+                        + (areas.isEmpty ? "" : ". Out of reach: \(areas)")
+                        + ". A full protective backup is required for these tweaks.")
+                }
+                throw GoldenNuggetError(
+                    "Hotd0g could not write any reachable file"
+                    + (failedNames.isEmpty ? "." : " (\(hotd0gShortList(failedNames))).")
+                    + " A full protective backup is required for these tweaks.")
+            }
+            let resprung = await MainActor.run { NeoSpring.trigger() }
+            if resprung {
+                log("Respring triggered.")
+            } else {
+                log("Reboot/respring the device so the changes take effect.")
+            }
+            if skippedCount > 0 || !failedNames.isEmpty {
+                var parts = ["Hotd0g wrote \(written)/\(payloads.count) file(s)"]
+                if skippedCount > 0 {
+                    let areas = Hotd0g.unreachableSummary(unreachablePaths)
+                    parts.append("\(skippedCount) skipped outside reach (\(areas))")
+                }
+                if !failedNames.isEmpty {
+                    parts.append("\(failedNames.count) failed (\(hotd0gShortList(failedNames)))")
+                }
+                throw GoldenNuggetError(parts.joined(separator: ". ")
+                    + ". A full protective backup is required for the files Hotd0g cannot write.")
+            }
+            log("Apply succeeded: \(written) payload(s) written via Hotd0g.")
+            return
+        }
+
         let udid = try await prepareRun()
         // Resolved once, here, because two stages need it: the PosterBoard compile (its
         // reset preferences change at 26.4) and the manifest-format fork inside
@@ -492,23 +579,19 @@ class GoldenNuggetEngine {
 
         // PosterBoard, if the page has anything. Two mechanisms, chosen above:
         // the store's database first — a wallpaper exists only once it has a row in
-        // it — and then the wallpapers themselves, unless AirLift is doing it, in
-        // which case there is no database and no payload: the injection into the
+        // it — and then the wallpapers themselves, unless direct Hotd0g is doing
+        // it, in which case there is no database and no payload: the write into the
         // container *is* the apply.
         var posterBoardPayloads: [TweakPayload] = []
         var posterBoardSnapshotDirectory: URL?
-        var posterBoardInjectedOverAirlift = false
-        if (posterBoard.isActive || !posterBoardTemplates.isEmpty) && posterBoardMode == .airlift {
-            log("PosterBoard: \(posterBoard.describe) — over AirLift, no backup")
-            try await applyPosterBoardOverAirlift(selection: posterBoard,
+        var posterBoardInjectedOverHotd0g = false
+        var preparedBackupRoot: URL?
+        if (posterBoard.isActive || !posterBoardTemplates.isEmpty) && posterBoardMode == .hotd0g {
+            log("PosterBoard: \(posterBoard.describe) — through Hotd0g, no backup")
+            try await applyPosterBoardOverHotd0g(selection: posterBoard,
                                                  templates: posterBoardTemplates, deviceVersion: version)
-            posterBoardInjectedOverAirlift = true
+            posterBoardInjectedOverHotd0g = true
         } else if posterBoard.isActive || !posterBoardTemplates.isEmpty {
-            // A PosterBoard template is a wallpaper source even when no pack and
-            // no video were picked, so it opens this branch by itself — the
-            // reference's `apply_tweak` does the same (`len(tendies) == 0 and
-            // len(templates) == 0 and videoFile == None` is the only early
-            // return, and `templates` is one of the three terms).
             if posterBoard.isActive {
                 log("PosterBoard: \(posterBoard.describe)")
             } else {
@@ -518,23 +601,41 @@ class GoldenNuggetEngine {
             var database: URL?
             var preservedPosterBoardFiles: [TweakPayload] = []
             if posterBoard.fullReset || !posterBoard.resetModes.isEmpty {
-                // Resets synthesize their own store state; additions, including
-                // template-only descriptors, must start with the device's database.
                 log("PosterBoard: reset only — no database is needed, and none is fetched.")
             } else {
-                let fetched = try await PosterBoardBackup.fetch(
-                    backupRoot: AppPaths.posterBoardFetchRoot, udid: udid,
-                    ios27: major >= 27 && !DevSettings.effective.forcePartialRestore,
-                    preserveExisting: true,
-                    onProgress: { overall in
+                let ios27 = major >= 27 && !DevSettings.effective.forcePartialRestore
+                if ios27 {
+                    // Main protective backup: pulled once, used for PosterBoard extraction
+                    // and then reused for the restore (no targeted PosterBoard backup).
+                    let backupRoot = try await protectiveBackup(udid: udid, includePosterBoard: true)
+                    preparedBackupRoot = backupRoot
+                    let fetched = try PosterBoardBackup.extract(from: backupRoot, udid: udid,
+                        preserveExisting: true, log: { AppLog.write($0) })
+                    posterBoardSnapshotDirectory = fetched.snapshotDirectory
+                    database = fetched.database
+                    preservedPosterBoardFiles = fetched.preservedPayloads
+                    structureVersion = fetched.structureVersion
+                    log("PosterBoard: preserving \(preservedPosterBoardFiles.count) existing container file(s)")
+                } else {
+                    // iOS 26 / forced partial restore: no main protective backup is restored.
+                    // Pull a temporary protective backup only to extract PosterBoard.
+                    let extractRoot = URL.documents.appendingPathComponent("PosterBoard/Extract-\(udid)", isDirectory: true)
+                    try resetDirectory(extractRoot)
+                    try await ProtectiveBackup.run(backupRoot: extractRoot, udid: udid,
+                                                   includePosterBoard: true) { overall in
                         self.logProgress("posterboard backup progress", overall)
-                    },
-                    log: { AppLog.write($0) })
-                posterBoardSnapshotDirectory = fetched.snapshotDirectory
-                database = fetched.database
-                preservedPosterBoardFiles = fetched.preservedPayloads
-                log("PosterBoard: preserving \(preservedPosterBoardFiles.count) existing container file(s)")
-                structureVersion = fetched.structureVersion
+                    }
+                    let fetched = try PosterBoardBackup.extract(from: extractRoot, udid: udid,
+                        preserveExisting: true, log: { AppLog.write($0) })
+                    // MBDB/partial-restore path does not merge snapshot graphs; include files directly.
+                    // The temporary protective backup root stays: the preserved
+                    // container payload sources are read from it while compiling.
+                    posterBoardSnapshotDirectory = nil
+                    database = fetched.database
+                    preservedPosterBoardFiles = fetched.preservedPayloads
+                    structureVersion = fetched.structureVersion
+                    log("PosterBoard: preserving \(preservedPosterBoardFiles.count) existing container file(s)")
+                }
             }
             posterBoardPayloads = try await PosterBoard.compile(
                 selection: posterBoard,
@@ -560,14 +661,23 @@ class GoldenNuggetEngine {
         var posterKitPayloads: [TweakPayload] = []
         if !posterKitOptions.isEmpty {
             log("PosterKit: fetching current wallpaper configurations…")
-            let fetched = try await PosterBoardBackup.fetch(
-                backupRoot: AppPaths.posterBoardFetchRoot, udid: udid,
-                ios27: major >= 27 && !DevSettings.effective.forcePartialRestore,
-                preserveExisting: true,
-                onProgress: { overall in
+            let ios27 = major >= 27 && !DevSettings.effective.forcePartialRestore
+            let fetched: PosterBoardBackup.Result
+            if ios27 {
+                let backupRoot = try await protectiveBackup(udid: udid, includePosterBoard: true)
+                preparedBackupRoot = backupRoot
+                fetched = try PosterBoardBackup.extract(from: backupRoot, udid: udid,
+                    preserveExisting: true, log: { AppLog.write($0) })
+            } else {
+                let extractRoot = URL.documents.appendingPathComponent("PosterBoard/Extract-\(udid)", isDirectory: true)
+                try resetDirectory(extractRoot)
+                try await ProtectiveBackup.run(backupRoot: extractRoot, udid: udid,
+                                               includePosterBoard: true) { overall in
                     self.logProgress("posterkits backup progress", overall)
-                },
-                log: { AppLog.write($0) })
+                }
+                fetched = try PosterBoardBackup.extract(from: extractRoot, udid: udid,
+                    preserveExisting: true, log: { AppLog.write($0) })
+            }
             posterKitPayloads = try PosterKitStaging.stage(
                 options: posterKitOptions,
                 preservedPayloads: fetched.preservedPayloads,
@@ -584,21 +694,22 @@ class GoldenNuggetEngine {
         let payloads = skipSetup.payloads + tweakPayloads + statusBarPayloads
             + posterBoardPayloads + templatePayloads + posterKitPayloads
 
-        // Wallpapers-only run in AirLift mode: the injection already happened and
-        // it resprings on its way out, so running the backup/restore tail here
+        // Wallpapers-only run in direct Hotd0g mode: the injection already happened
+        // and it resprings on its way out, so running the backup/restore tail here
         // would buy a full protective pull for an empty payload list.
-        if payloads.isEmpty && posterBoardInjectedOverAirlift {
+        if payloads.isEmpty && posterBoardInjectedOverHotd0g {
             log("Apply succeeded: the wallpapers are in PosterBoard's container and it has "
                 + "resprung — no backup was taken.")
             return
         }
 
         try await deliver(payloads: payloads, udid: udid, version: version, label: "apply",
-                          posterBoardSnapshot: posterBoardSnapshotDirectory) {
+                          posterBoardSnapshot: posterBoardSnapshotDirectory,
+                          preparedBackupRoot: preparedBackupRoot) {
             log("Apply succeeded: the device confirmed it finished.")
             log("Reboot the device so the injected preferences take effect.")
-            if posterBoardInjectedOverAirlift {
-                log("The wallpapers went in over AirLift and are already live; only the tweaks "
+            if posterBoardInjectedOverHotd0g {
+                log("The wallpapers went in through Hotd0g and are already live; only the tweaks "
                     + "above needed the reboot.")
             } else if posterBoard.fullReset || !posterBoard.resetModes.isEmpty {
                 log("The PosterBoard store was cleared. Reboot the device, then add wallpapers "
@@ -630,46 +741,40 @@ class GoldenNuggetEngine {
         }
     }
 
-    /// Refuse a selection the AirLift path cannot carry, before anything is opened.
+    /// Refuse a selection the direct Hotd0g path cannot carry, before anything is
+    /// opened.
     ///
     /// A reset is a store operation and the video stage's frames are computed for
     /// the restore, so neither can travel a container write. Saying so up front is
     /// the alternative to accepting the selection and quietly dropping half of it.
-    private func checkAirliftCanApply(posterBoard: PosterBoardSelection,
-                                     templates: [TemplateFile] = [], deviceVersion: String, buildVersion: String = "") throws {
+    private func checkHotd0gCanApply(posterBoard: PosterBoardSelection,
+                                     templates: [TemplateFile] = []) throws {
         if templates.contains(where: \.isContainer) {
-            throw GoldenNuggetError("AirLift only installs template descriptors. A selected template "
-                + "also carries container files; switch to \"Protective backup\" to apply all of them.")
+            throw GoldenNuggetError("Direct Hotd0g only installs template descriptors. A selected "
+                + "template also carries container files; switch to \"Protective backup\" to apply all of them.")
         }
         if posterBoard.fullReset || !posterBoard.resetModes.isEmpty {
-            throw GoldenNuggetError("AirLift cannot reset the PosterBoard store — it only adds "
+            throw GoldenNuggetError("Direct Hotd0g cannot reset the PosterBoard store — it only adds "
                 + "wallpapers. Switch the apply mode to \"Protective backup\" for a reset.")
         }
         if posterBoard.video != nil {
-            throw GoldenNuggetError("AirLift cannot apply a PosterBoard video: its frames are "
+            throw GoldenNuggetError("Direct Hotd0g cannot apply a PosterBoard video: its frames are "
                 + "staged for a restore. Switch the apply mode to \"Protective backup\".")
-        }
-        let reason = Airlift.unsupportedReason(deviceVersion: deviceVersion, buildVersion: buildVersion)
-        guard reason.isEmpty else { throw GoldenNuggetError(reason) }
-        guard FileManager.default.fileExists(atPath: AppPaths.pairingFile.path) else {
-            throw GoldenNuggetError("AirLift needs a pairing record and none is stored. Import one "
-                + "on the home page first.")
         }
     }
 
-    /// Run the AirLift PosterBoard injection, reporting through the run log.
-    private func applyPosterBoardOverAirlift(selection: PosterBoardSelection,
-                                             templates: [TemplateFile] = [],
-                                             deviceVersion: String) async throws {
-        log("⚠️ PosterBoard AirLift is deprecated; Protective backup is the supported path.")
-        try await PosterBoardAirlift.apply(
+    /// Run the direct Hotd0g PosterBoard injection, reporting through the run log.
+    private func applyPosterBoardOverHotd0g(selection: PosterBoardSelection,
+                                            templates: [TemplateFile] = [],
+                                            deviceVersion: String) async throws {
+        log("⚠️ Direct Hotd0g PosterBoard injection is deprecated; Protective backup is the supported path.")
+        try await PosterBoardHotd0g.apply(
             selection: selection,
             templates: templates,
             structureVersion: PosterBoard.fallbackStructureVersion,
             deviceVersion: deviceVersion,
-            pairingPath: AppPaths.pairingFile.path,
             log: { AppLog.write($0) },
-            progress: { overall in self.logProgress("posterboard airlift", overall) }
+            progress: { overall in self.logProgress("posterboard hotd0g", overall) }
         )
     }
 
@@ -696,52 +801,120 @@ class GoldenNuggetEngine {
         defer { stage.done() }
 
         let udid = try await prepareRun()
-        _ = try await PosterBoardBackup.fetch(
-            backupRoot: AppPaths.posterBoardFetchRoot, udid: udid,
-            onProgress: { overall in self.logProgress("posterboard backup progress", overall) },
-            log: { AppLog.write($0) })
+        let backupRoot = AppPaths.posterBoardFetchRoot
+        try resetDirectory(backupRoot)
+        try await ProtectiveBackup.run(backupRoot: backupRoot, udid: udid,
+                                       includePosterBoard: true) { overall in
+            self.logProgress("posterboard backup progress", overall)
+        }
+        _ = try PosterBoardBackup.extract(from: backupRoot, udid: udid,
+            preserveExisting: false, log: { AppLog.write($0) })
         log("PosterBoard database fetched and validated.")
     }
 
-    /// Inject the PosterBoard packs over AirLift, and nothing else.
+    /// Inject the PosterBoard packs through Hotd0g, and nothing else.
     ///
     /// The home page's Apply is one combined run — tweaks and wallpapers ride
     /// together through a single protective backup — which is right for a
-    /// backup-mode selection and wrong for this one: AirLift writes the
-    /// descriptors straight into the container, so a run that carries nothing
-    /// but wallpapers should not buy a backup at all. That early return lives
-    /// in the combined path and is reached only when no tweak is selected, so
-    /// this is the same injection on its own, with no payloads to deliver and
-    /// no mode switch to remember.
+    /// backup-mode selection and wrong for this one: Hotd0g writes the descriptors
+    /// straight into the container, so a run that carries nothing but wallpapers
+    /// should not buy a backup at all. That early return lives in the combined
+    /// path and is reached only when no tweak is selected, so this is the same
+    /// injection on its own, with no payloads to deliver and no mode switch to
+    /// remember.
     ///
     /// - Parameters:
     ///   - selection: the page's selection. Only its packs are honoured, exactly
     ///     as in the combined run.
-    ///   - deviceVersion: what the page already read; the constraints are checked
-    ///     against it rather than resolved again over a second connection.
-    func applyPosterBoardViaAirlift(_ selection: PosterBoardSelection,
-                                    deviceVersion: String) async throws {
-        try await loggedRun("posterboard airlift apply") {
-            try await applyPosterBoardViaAirliftRun(selection, deviceVersion: deviceVersion)
+    ///   - deviceVersion: what the page already read, passed to legacy-format
+    ///     conversion.
+    func applyPosterBoardViaHotd0g(_ selection: PosterBoardSelection,
+                                   deviceVersion: String) async throws {
+        try await loggedRun("posterboard hotd0g apply") {
+            try await applyPosterBoardViaHotd0gRun(selection, deviceVersion: deviceVersion)
         }
     }
 
-    private func applyPosterBoardViaAirliftRun(_ selection: PosterBoardSelection,
-                                               deviceVersion: String) async throws {
+    private func applyPosterBoardViaHotd0gRun(_ selection: PosterBoardSelection,
+                                              deviceVersion: String) async throws {
         AppLog.shared.resetForNewRun()
         clearCancel()
         clearProgress()
-        let stage = StageTimer("RUN posterboard airlift apply")
+        let stage = StageTimer("RUN posterboard hotd0g apply")
         defer { stage.done() }
 
         try await HotLoadService.requireAllowed(features: ["PosterBoard"])
-        let identity = await DeviceIdentity.read()
-        try checkAirliftCanApply(posterBoard: selection,
-            deviceVersion: identity.version.isEmpty ? deviceVersion : identity.version,
-            buildVersion: identity.buildVersion)
-        log("PosterBoard: \(selection.describe) — over AirLift, no backup")
-        try await applyPosterBoardOverAirlift(selection: selection, deviceVersion: deviceVersion)
-        log("PosterBoard: injected over AirLift and resprung. No backup was taken, and no "
+        try checkHotd0gCanApply(posterBoard: selection)
+        log("PosterBoard: \(selection.describe) — through Hotd0g, no backup")
+        try await applyPosterBoardOverHotd0g(selection: selection, deviceVersion: deviceVersion)
+        log("PosterBoard: injected through Hotd0g and resprung. No backup was taken, and no "
+            + "tweak was delivered — the home page's Apply is what delivers those.")
+    }
+
+    /// Write the status-bar override file through Hotd0g, and nothing else.
+    ///
+    /// The page's own Hotd0g button, shaped like `applyPosterBoardViaHotd0g`: the
+    /// status bar is one HomeDomain file (`statusBarOverrides` on iOS 26, or
+    /// `StatusBarOverrides.archive` on iOS 27+), both under mobile-owned
+    /// `/var/mobile/Library/SpringBoard`, so Hotd0g can write it directly and
+    /// respring without a backup, a tunnel or a pairing record. The home page's
+    /// Apply still follows the global apply method and carries the tweaks.
+    func applyStatusBarViaHotd0g(_ selection: StatusBarSelection,
+                                 deviceVersion: String) async throws {
+        try await loggedRun("statusbar hotd0g apply") {
+            try await applyStatusBarViaHotd0gRun(selection, deviceVersion: deviceVersion)
+        }
+    }
+
+    private func applyStatusBarViaHotd0gRun(_ selection: StatusBarSelection,
+                                            deviceVersion: String) async throws {
+        AppLog.shared.resetForNewRun()
+        clearCancel()
+        clearProgress()
+        let stage = StageTimer("RUN statusbar hotd0g apply")
+        defer { stage.done() }
+
+        try await HotLoadService.requireAllowed(features: ["Status Bar"])
+        guard selection.isActive else {
+            throw GoldenNuggetError("Turn on \"Enable Status Bar Modifications\" before applying the status bar through Hotd0g.")
+        }
+        let resolvedVersion = deviceVersion.isEmpty ? DeviceIdentity.local.version : deviceVersion
+        let mechanism = StatusBarMechanism.mechanism(for: resolvedVersion)
+        let built = try selection.payload(for: mechanism)
+        log("Status bar: \(selection.overrides.activeCount) override(s)"
+            + " \(selection.overrides.activeCount == 0 ? "(a reset)" : "") via "
+            + "\(mechanism == .classic ? "the classic struct" : "the iOS 27 archive") through Hotd0g")
+        for field in built.dropped {
+            log("  ⚠️ \(field) has no counterpart in the iOS 27 archive and was not delivered")
+        }
+        guard let path = TweakDomainMap.absolutePath(domain: mechanism.domain,
+                                                     relativePath: mechanism.restorePath) else {
+            throw GoldenNuggetError("Status bar: no device path for domain \(mechanism.domain).")
+        }
+        guard Hotd0g.isReachable(path: path) else {
+            throw GoldenNuggetError(
+                "Hotd0g cannot write \(path): it only reaches "
+                + Hotd0g.reachableRootDescription + ".")
+        }
+        // A stock device can be missing SpringBoard's directory on the very
+        // first override; create it through the granted Library lease first.
+        let parent = (Hotd0g.canonicalPath(path) as NSString).deletingLastPathComponent
+        try await Hotd0g.ensureDirectory(path: parent)
+        try await Hotd0g.write(path: path, data: built.data)
+        // Read the bytes back through Hotd0g: a write that silently missed the
+        // granted path would otherwise be reported as applied and only show up
+        // as an unchanged status bar after the respring.
+        let readback = try await Hotd0g.readData(path: path)
+        guard let readback, readback == built.data else {
+            let actual = readback.map { "\($0.count) B" } ?? "absent"
+            throw GoldenNuggetError(
+                "Status bar verification failed: \(path) does not match the payload "
+                + "(\(actual); expected \(built.data.count) B).")
+        }
+        log("  → \(path) (\(built.data.count) B, verified)")
+        log("Status bar: respringing so SpringBoard reads the override…")
+        try await Hotd0g.respring()
+        log("Status bar applied through Hotd0g and resprung. No backup was taken, and no "
             + "tweak was delivered — the home page's Apply is what delivers those.")
     }
 
@@ -761,6 +934,7 @@ class GoldenNuggetEngine {
         version: String,
         label: String,
         posterBoardSnapshot: URL? = nil,
+        preparedBackupRoot: URL? = nil,
         onSuccess: () -> Void
     ) async throws {
         // The two versions take opposite paths, and the split is the
@@ -810,7 +984,12 @@ class GoldenNuggetEngine {
         let prune: Bool
         if ios27 {
             log("Manifest format: sqlite (iOS 27+ path), protective backup pulled")
-            backupRoot = try await protectiveBackup(udid: udid)
+            if let preparedBackupRoot {
+                backupRoot = preparedBackupRoot
+                log("Protective backup: reusing the backup already pulled for PosterBoard extraction")
+            } else {
+                backupRoot = try await protectiveBackup(udid: udid)
+            }
             if hasEligibility {
                 let manifestURL = backupRoot.appendingPathComponent(udid).appendingPathComponent("Manifest.plist")
                 let data = try Data(contentsOf: manifestURL)
@@ -896,6 +1075,108 @@ class GoldenNuggetEngine {
 
         guard !pages.isEmpty else {
             throw GoldenNuggetError("No page was selected — nothing to reset.")
+        }
+
+        // Hotd0g: write the reset payloads straight to the device filesystem,
+        // with no backup, no tunnel and no pairing record.
+        if ApplyMethodSettings.current == .hotd0g {
+            // Without lockdown we can't read device version here. Use both status-bar
+            // formats when Status Bar is selected so iOS 26 (classic) and 27+ (archive)
+            // both get reset.
+            let plan = TweakReset.plan(pages: pages, ios27: true)
+            var extraPayloads: [TweakPayload] = []
+            if pages.contains(.statusBar) {
+                let classic = TweakReset.plan(pages: [.statusBar], ios27: false)
+                for p in classic.payloads where !plan.payloads.contains(where: { $0.domain == p.domain && $0.relativePath == p.relativePath }) {
+                    extraPayloads.append(p)
+                }
+            }
+            let skipSetupOn = SkipSetupSettings.shared.skipSetupEnabled
+            let skipSetup: SkipSetup.Build
+            if !skipSetupOn {
+                skipSetup = SkipSetup.Build(payloads: [], warnings: [])
+            } else if plan.skipSetupAllowed {
+                skipSetup = SkipSetup.build(supervised: false, organizationName: "")
+            } else {
+                skipSetup = SkipSetup.Build(payloads: [], warnings: [])
+            }
+            let payloads = Hotd0g.payloadsForWrite(
+                plan.payloads + extraPayloads + skipSetup.payloads)
+            guard !payloads.isEmpty else {
+                throw GoldenNuggetError("Every selected page resolved to no file — nothing to reset.")
+            }
+            log("Hotd0g reset: \(payloads.count) payload(s)")
+            var written = 0
+            var reachable = 0
+            var unreachablePaths: [String] = []
+            var failedNames: [String] = []
+            for payload in payloads {
+                guard let path = TweakDomainMap.absolutePath(domain: payload.domain,
+                                                            relativePath: payload.relativePath) else {
+                    let msg = "\(payload.label): no device path for domain \(payload.domain)"
+                    log("  ⚠️ \(msg)")
+                    failedNames.append(payload.label)
+                    continue
+                }
+                guard Hotd0g.isReachable(path: path) else {
+                    unreachablePaths.append(path)
+                    log("  ↷ skip \(path): \(Hotd0g.unreachableArea(path: path)) — outside Hotd0g's reach")
+                    continue
+                }
+                reachable += 1
+                let data: Data
+                do { data = try payload.bytes() }
+                catch {
+                    let msg = "\(payload.label): \((error as? GoldenNuggetError)?.message ?? error.localizedDescription)"
+                    log("  ⚠️ \(msg)")
+                    failedNames.append(URL(fileURLWithPath: path).lastPathComponent)
+                    continue
+                }
+                do {
+                    try await Hotd0g.write(path: path, data: data)
+                    log("  → \(path) (\(data.count) B)")
+                    written += 1
+                } catch {
+                    let msg = "\(path): \((error as? GoldenNuggetError)?.message ?? error.localizedDescription)"
+                    log("  ❌ \(msg)")
+                    failedNames.append(URL(fileURLWithPath: path).lastPathComponent)
+                }
+            }
+            let skippedCount = unreachablePaths.count
+            guard written > 0 else {
+                if reachable == 0 {
+                    let areas = Hotd0g.unreachableSummary(unreachablePaths)
+                    throw GoldenNuggetError(
+                        "Hotd0g can't reset these files. It only reaches "
+                        + Hotd0g.reachableRootDescription
+                        + (areas.isEmpty ? "" : ". Out of reach: \(areas)")
+                        + ". A full protective backup is required for a complete reset.")
+                }
+                throw GoldenNuggetError(
+                    "Hotd0g could not write any reset file"
+                    + (failedNames.isEmpty ? "." : " (\(hotd0gShortList(failedNames))).")
+                    + " \(skippedCount) skipped outside reach. A full protective backup is required for a complete reset.")
+            }
+            if skippedCount > 0 || !failedNames.isEmpty {
+                var parts = ["Hotd0g reset wrote \(written)/\(payloads.count) file(s)"]
+                if skippedCount > 0 {
+                    let areas = Hotd0g.unreachableSummary(unreachablePaths)
+                    parts.append("\(skippedCount) skipped outside reach (\(areas))")
+                }
+                if !failedNames.isEmpty {
+                    parts.append("\(failedNames.count) failed (\(hotd0gShortList(failedNames)))")
+                }
+                throw GoldenNuggetError(parts.joined(separator: ". ")
+                    + ". A full protective backup is required for the files Hotd0g cannot write.")
+            }
+            log("Reset succeeded: \(written) payload(s) written via Hotd0g.")
+            let resprung = await MainActor.run { NeoSpring.trigger() }
+            if resprung {
+                log("Respring triggered.")
+            } else {
+                log("Reboot/respring the device so the changes take effect.")
+            }
+            return
         }
 
         let udid = try await prepareRun()
@@ -989,6 +1270,11 @@ class GoldenNuggetEngine {
     /// for writing preferences, and a media failure must not cost the user the
     /// tweak run they started.
     private func photoMediaBackup() async {
+        if ApplyMethodSettings.current == .hotd0g {
+            log("Photos: backup skipped — Hotd0g does not use the protective media backup")
+            clearProgress()
+            return
+        }
         PhotoMediaBackup.ensureService()
         // A background copy owns the same store. Keep what it has already saved
         // instead of turning a normal collision into a FAILED line.
@@ -1068,6 +1354,10 @@ class GoldenNuggetEngine {
     ///   - force: skip the one-per-hour limit, for the setup step the user just
     ///     took rather than a page being rebuilt.
     func startAutomaticMediaBackup(reason: String, force: Bool = false) {
+        if ApplyMethodSettings.current == .hotd0g {
+            log("Photos: automatic backup skipped (\(reason)) — Hotd0g does not use the protective media backup")
+            return
+        }
         PhotoMediaBackup.ensureService()
         guard !InFlightCall.shared.isRunActive else {
             log("Photos: automatic backup skipped (\(reason)) — a run owns the store")
@@ -1163,10 +1453,11 @@ class GoldenNuggetEngine {
     }
 
     /// A real protective backup into `<Documents>/<udid>/`.
-    private func protectiveBackup(udid: String) async throws -> URL {
+    private func protectiveBackup(udid: String, includePosterBoard: Bool = false) async throws -> URL {
         let backupRoot = AppPaths.fullBackupRoot(udid: udid)
         try resetDirectory(backupRoot)
-        try await ProtectiveBackup.run(backupRoot: backupRoot, udid: udid) { overall in
+        try await ProtectiveBackup.run(backupRoot: backupRoot, udid: udid,
+                                       includePosterBoard: includePosterBoard) { overall in
             self.logProgress("backup progress", overall)
         }
         log("Protective backup complete.")

@@ -50,8 +50,37 @@ enum TweakDomainMap {
         return "Library/Preferences/" + name
     }
 
+    /// Reverse of `split`: rebuild the absolute device path for a (domain, relativePath).
+    /// Returns nil when the domain is not one this map owns.
+    static func absolutePath(domain: String, relativePath: String) -> String? {
+        let rel = relativePath.hasPrefix("/") ? String(relativePath.dropFirst()) : relativePath
+        if domain == "ManagedPreferencesDomain" { return "/var/Managed Preferences/" + rel }
+        if domain == "RootDomain" { return "/var/root/" + rel }
+        if domain == "SystemPreferencesDomain" { return "/var/preferences/" + rel }
+        if domain == "MobileDeviceDomain" { return "/var/MobileDevice/" + rel }
+        if domain == "HomeDomain" { return "/var/mobile/" + rel }
+        if domain == "DatabaseDomain" { return "/var/db/" + rel }
+        if domain.hasPrefix("SysSharedContainerDomain-") {
+            let group = String(domain.dropFirst("SysSharedContainerDomain-".count))
+            return "/var/containers/Shared/SystemGroup/" + group + (rel.isEmpty ? "" : "/" + rel)
+        }
+        if domain.hasPrefix("SysContainerDomain-") {
+            let group = String(domain.dropFirst("SysContainerDomain-".count))
+            return "/var/containers/Data/SystemGroup/" + group + (rel.isEmpty ? "" : "/" + rel)
+        }
+        return nil
+    }
+
     /// `split_path_into_domain`.  Returns nil when no prefix matches.
     static func split(path: String) -> Destination? {
+        if path.hasPrefix("AppDomain-") {
+            if let slash = path.firstIndex(of: "/") {
+                let domain = String(path[path.startIndex..<slash])
+                let remainder = String(path[path.index(after: slash)...])
+                return Destination(domain: domain, relativePath: remainder)
+            }
+            return Destination(domain: path, relativePath: "")
+        }
         for rule in rules where path.hasPrefix(rule.prefix) {
             let rest = String(path.dropFirst(rule.prefix.count))
             guard rule.isContainer else {

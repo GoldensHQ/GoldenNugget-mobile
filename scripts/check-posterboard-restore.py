@@ -192,7 +192,8 @@ with tempfile.TemporaryDirectory(prefix='pb-restore-') as work:
                     (ROOT / 'Nugget/Core/MBFileBlob.swift').read_text() + '\n' +
                     (ROOT / 'Nugget/Core/TweakInjector.swift').read_text() + '\n' + harness)
     binary = work / 'check'
-    subprocess.run(['xcrun', 'swiftc', '-warnings-as-errors', str(main), '-o', str(binary)], check=True)
+    swiftc = ['xcrun', 'swiftc'] if subprocess.run(['which', 'xcrun'], capture_output=True).returncode == 0 else ['swiftc']
+    subprocess.run(swiftc + ['-warnings-as-errors', str(main), '-o', str(binary)], check=True)
     source = work / 'source'
     source.mkdir()
     with sqlite3.connect(source / 'Manifest.db') as conn:

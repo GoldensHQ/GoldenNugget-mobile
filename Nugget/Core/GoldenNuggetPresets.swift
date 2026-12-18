@@ -267,16 +267,27 @@ enum GoldenNuggetPresets {
     /// name), sanitize, and make it unique with a `" (n)"` suffix.
     /// Returns `(success, actual name or error message)`.
     static func importPreset(from url: URL, newName: String?) -> (Bool, String) {
-        guard let data = try? Data(contentsOf: url),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return (false, "Cannot read the file as JSON.") }
-        guard isValidImport(root) else {
+        guard let data = try? Data(contentsOf: url) else {
+            return (false, "Cannot read the file.")
+        }
+        let root: [String: Any]?
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            root = json
+        } else if let text = String(data: data, encoding: .utf8) {
+            root = YAMLPresetParser.parse(text)
+        } else {
+            root = nil
+        }
+        guard let document = root else {
+            return (false, "Cannot read the file as JSON or YAML.")
+        }
+        guard isValidImport(document) else {
             return (false, "Invalid preset file. Expected a tweak dictionary and valid preset metadata.")
         }
 
         var base = newName
         if base == nil || base?.isEmpty == true {
-            let description = (root["metadata"] as? [String: Any])?["description"] as? String ?? ""
+            let description = (document["metadata"] as? [String: Any])?["description"] as? String ?? ""
             base = description.isEmpty ? url.deletingPathExtension().lastPathComponent : description
         }
         let baseName = sanitize(base ?? "")
@@ -291,7 +302,7 @@ enum GoldenNuggetPresets {
         }
 
         let now = Int(Date().timeIntervalSince1970)
-        var incoming = root
+        var incoming = document
         var meta = incoming["metadata"] as? [String: Any] ?? [:]
         meta["imported_at"] = now
         meta["updated_at"] = now

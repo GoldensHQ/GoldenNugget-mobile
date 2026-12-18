@@ -226,6 +226,9 @@ struct TweaksView: View {
             Text(identity.describe)
                 .font(.headline)
             NativeNote(String(localized: "\(selection.enabledCount) of \(visibleSpecs.count) applicable tweak(s) enabled. Incompatible and un-ported tweaks are hidden, the same way the reference hides them."))
+            if ApplyMethodSettings.current == .hotd0g {
+                NativeNote(String(localized: "Tweaks marked \"Needs full protective backup\" cannot be written by Hotd0g. Switch the apply method to Protective backup to apply them."))
+            }
         }
     }
 

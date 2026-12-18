@@ -10,7 +10,7 @@ enum RestoreRunner {
     /// That confirmation is not "the FFI returned": `mobilebackup2_restore`
     /// raises nothing whenever the exchange ends at the protocol level, and a
     /// restore the device abandons part-way ends exactly as cleanly as one it
-    /// completes.  `IdeviceGateway.syncRestoreBackup` therefore checks the
+    /// completes.  `SimpleIDeviceGateway.syncRestoreBackup` therefore checks the
     /// device's own response plist AND how far its progress got, and throws
     /// `restoreIncomplete` for anything short.  Returning a constant 0 from here
     /// is safe only because of that check — the previous version returned 0

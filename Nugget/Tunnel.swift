@@ -168,8 +168,32 @@ enum Tunnel {
 
     // Enumerate interface addresses via getifaddrs and report whether the
     // LocalDevVPN interface IP is configured on any interface.
+    //
+    // Clash Mi and other loopback tunnels do not put the LocalDevVPN tunnel IP
+    // on an interface, but they do bring up a `utun*` interface, so any utun
+    // interface counts as "a tunnel is up". This keeps the first-run probe and
+    // the em_proxy decision honest for those tunnels without weakening the
+    // LocalDevVPN path, which still matches on its own address first.
     static func isInterfaceUp(_ address: String = ifaceIP) -> Bool {
-        configure().addresses.contains(address)
+        if configure().addresses.contains(address) { return true }
+        return hasAnyUtunInterface()
+    }
+
+    /// Whether any `utun*` interface is present — the shape a userspace
+    /// (Clash Mi, WireGuard, …) tunnel takes on iOS.
+    private static func hasAnyUtunInterface() -> Bool {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>? = nil
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return false }
+        defer { freeifaddrs(first) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let cur = cursor {
+            if let name = cur.pointee.ifa_name {
+                let iface = String(cString: name)
+                if iface.lowercased().hasPrefix("utun") { return true }
+            }
+            cursor = cur.pointee.ifa_next
+        }
+        return false
     }
 
     // Mirror SideStore's minimuxer pre-start bootstrap (NetworkObserverService

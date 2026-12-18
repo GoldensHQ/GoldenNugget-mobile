@@ -6,33 +6,21 @@ import UIKit
 /// A card's artwork is not a preference — it lives inside the pass, and Passbook
 /// caches the rendered layers next to it, so writing a skin is two operations and
 /// both have to happen. That, and the fact that neither can be carried by a
-/// backup, is why this page exists next to the other AirLift pages rather than
+/// backup, is why this page exists next to the other Hotd0g pages rather than
 /// inside the tweaks list.
 ///
-/// The layout follows AirCard's card tab: a live scanner banner, then one
-/// realistic Wallet card mockup (1.586:1) per card with its controls underneath,
-/// and the flash action in the toolbar. The page is deliberately explicit about
-/// the one thing it cannot do for the user: a card identifier has to come from
-/// somewhere, and the only source is Passbook's own log while a card is held to
-/// the reader. There is no "read my cards" button, because there is no API for
-/// it.
+/// The layout follows AirCard's card tab: a scan banner, then one realistic
+/// Wallet card mockup (1.586:1) per card with its controls underneath, and the
+/// flash action in the toolbar. Cards are discovered by listing Passbook's
+/// mobile-owned `/var/mobile/Library/Passes/Cards` directory through Hotd0g —
+/// no AirLift tunnel, pairing record or live syslog stream is involved.
 struct WalletView: View {
-    @State private var identity: DeviceIdentity = .unknown
     @State private var cards: [WalletCard] = []
     @State private var log: [String] = []
     @State private var status: String?
     @State private var tone: GoldenTone = .secondary
     @State private var running = false
     @State private var scanning = false
-    @State private var stopScan: (() -> Void)?
-    /// A scan can be stopped before the stream handle exists. The generation is
-    /// checked by the callback so a late line cannot add a card after Stop, and
-    /// the returned handle is called immediately if the scan was stopped while
-    /// it was starting.
-    @State private var scanGeneration = 0
-    /// New cards arrive in bursts. One debounced write replaces a full encode
-    /// of every card (skins included) for each line of syslog.
-    @State private var saveTask: Task<Void, Never>?
     /// The picker's delegate, held here.
     ///
     /// `UIImagePickerController.delegate` is a weak reference, and the controller
@@ -47,7 +35,6 @@ struct WalletView: View {
         ScrollView {
             VStack(spacing: 16) {
                 scannerBanner
-                blockerBanner
 
                 if cards.isEmpty && !scanning {
                     emptyState
@@ -64,16 +51,16 @@ struct WalletView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
-                    toggleScan()
+                    scanCards()
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: scanning ? "stop.circle.fill" : "wave.3.left.circle")
-                        Text(scanning ? "Stop Scan" : "Scan Cards")
+                        Image(systemName: scanning ? "arrow.triangle.2.circlepath" : "wave.3.left.circle")
+                        Text(scanning ? "Scanning…" : "Scan Cards")
                     }
                     .font(.subheadline.bold())
-                    .foregroundStyle(scanning ? .red : .blue)
+                    .foregroundStyle(.blue)
                 }
-                .disabled(!canScan && !scanning)
+                .disabled(!canScan)
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -134,28 +121,11 @@ struct WalletView: View {
             }
         }
         .task {
-            identity = await DeviceIdentity.read()
             // The identifiers are worth keeping across launches; see
             // `WalletCardStore`. A card that is found twice is not added twice,
             // and a stored skin is kept for a card that is found again.
             cards = WalletCardStore.load()
         }
-        .onDisappear {
-            scanGeneration &+= 1
-            stopScan?()
-            stopScan = nil
-            scanning = false
-            flushSave()
-        }
-    }
-
-    private var blocker: String {
-        let reason = Airlift.unsupportedReason(deviceVersion: identity.version, buildVersion: identity.buildVersion)
-        if !reason.isEmpty { return reason }
-        if !FileManager.default.fileExists(atPath: AppPaths.pairingFile.path) {
-            return String(localized: "AirLift needs a pairing record and none is stored. Import one on the home page.")
-        }
-        return ""
     }
 
     private var selectedCount: Int {
@@ -163,7 +133,7 @@ struct WalletView: View {
     }
 
     private var canScan: Bool {
-        blocker.isEmpty && !running
+        !running && !scanning
     }
 
     // MARK: - Banners
@@ -175,7 +145,7 @@ struct WalletView: View {
                 HStack {
                     if scanning {
                         ProgressView().scaleEffect(0.85)
-                        Text("Live Scanner Active")
+                        Text("Scanning On-Device Cards")
                             .font(.subheadline.bold())
                             .foregroundStyle(.blue)
                     } else {
@@ -186,13 +156,6 @@ struct WalletView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if scanning {
-                        Button("Stop") { toggleScan() }
-                            .font(.caption.bold())
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                            .controlSize(.small)
-                    }
                 }
                 if let status {
                     Text(status)
@@ -204,22 +167,6 @@ struct WalletView: View {
             .padding(14)
             .background(scanning ? Color.blue.opacity(0.12)
                                  : Color(uiColor: .secondarySystemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal)
-        }
-    }
-
-    @ViewBuilder
-    private var blockerBanner: some View {
-        if !blocker.isEmpty {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                NativeSafetyNote(blocker)
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .background(Color(uiColor: .secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal)
         }
@@ -238,8 +185,8 @@ struct WalletView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 step("1.", "Tap **Scan Cards** in the toolbar above.")
-                step("2.", "Hold a card against the reader while it listens.")
-                step("3.", "The card appears here — tap it to assign a skin.")
+                step("2.", "Hotd0g lists the cards already in Passbook's Passes/Cards directory.")
+                step("3.", "Each card appears here — tap it to assign a skin.")
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -249,12 +196,16 @@ struct WalletView: View {
             .padding(.horizontal, 24)
 
             Button {
-                toggleScan()
+                scanCards()
             } label: {
                 HStack(spacing: 6) {
                     Spacer()
-                    Image(systemName: scanning ? "stop.circle.fill" : "wave.3.left.circle")
-                    Text(scanning ? "Stop Scan" : "Scan Cards")
+                    if scanning {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "wave.3.left.circle")
+                    }
+                    Text(scanning ? "Scanning…" : "Scan Cards")
                     Spacer()
                 }
                 .font(.headline)
@@ -262,8 +213,8 @@ struct WalletView: View {
                 .frame(height: 48)
             }
             .buttonStyle(.borderedProminent)
-            .tint(scanning ? .red : .blue)
-            .disabled(!canScan && !scanning)
+            .tint(.blue)
+            .disabled(!canScan)
             .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity)
@@ -355,41 +306,29 @@ struct WalletView: View {
 
     // MARK: - Scanning
 
-    private func toggleScan() {
-        if scanning {
-            scanGeneration &+= 1
-            stopScan?()
-            stopScan = nil
-            scanning = false
-            flushSave()
-            return
-        }
+    private func scanCards() {
+        guard canScan else { return }
         scanning = true
-        let generation = scanGeneration
         log = []
-        status = "Listening. Hold a card against the reader."
+        status = "Listing on-device cards through Hotd0g…"
         tone = .secondary
         Task { @MainActor in
+            defer { scanning = false }
             do {
-                // The syslog callback is not on the main actor, so the hop is where
-                // the card is recorded rather than in the delegate: `add` writes
-                // `@State`, and `@State` is main-actor state.
-                let stop = try await WalletEngine.scanCards(
-                    pairingPath: AppPaths.pairingFile.path
-                ) { identifier in
-                    Task { @MainActor in
-                        guard self.scanning, self.scanGeneration == generation else { return }
-                        self.add(identifier)
-                    }
-                }
-                if generation == scanGeneration {
-                    stopScan = stop
+                let identifiers = try await WalletEngine.scanCards()
+                let before = cards.count
+                for identifier in identifiers { add(identifier) }
+                if cards.count != before { WalletCardStore.save(cards) }
+                if identifiers.isEmpty {
+                    status = "No cards found under /var/mobile/Library/Passes/Cards."
+                    tone = .warning
                 } else {
-                    // Stop was tapped while the stream was still starting.
-                    stop()
+                    let added = cards.count - before
+                    status = "Found \(identifiers.count) card(s)"
+                        + (added > 0 ? " — \(added) new." : ".")
+                    tone = .primary
                 }
             } catch {
-                scanning = false
                 status = error.localizedDescription
                 tone = .error
             }
@@ -400,30 +339,6 @@ struct WalletView: View {
         guard let identifier = WalletCardIDs.cleanIdentifier(rawIdentifier) else { return }
         guard !cards.contains(where: { $0.id == identifier }) else { return }
         cards.append(WalletCard(id: identifier))
-        scheduleSave()
-        status = "Found \(identifier.prefix(10))…"
-        tone = .primary
-    }
-
-    /// Coalesce the scan's burst of writes. Saving re-encodes every card,
-    /// including any multi-megabyte skins already assigned, so doing it once
-    /// per syslog line is enough to stall the main thread on its own.
-    private func scheduleSave() {
-        saveTask?.cancel()
-        saveTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            guard !Task.isCancelled else { return }
-            WalletCardStore.save(cards)
-            saveTask = nil
-        }
-    }
-
-    /// Never leave a scan's finds unsaved when the page goes away mid-debounce.
-    private func flushSave() {
-        guard let saveTask else { return }
-        saveTask.cancel()
-        self.saveTask = nil
-        WalletCardStore.save(cards)
     }
 
     // MARK: - Apply
@@ -436,7 +351,6 @@ struct WalletView: View {
             do {
                 try await WalletEngine.apply(
                     cards: cards,
-                    pairingPath: AppPaths.pairingFile.path,
                     log: { line in Task { @MainActor in log.append(line) } },
                     progress: { _ in }
                 )

@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Apple Wallet card skins, written straight into Passbook through AirLift.
+/// Apple Wallet card skins, written straight into Passbook through Hotd0g.
 ///
 /// A port of AirCard's card tab (`CardItem`, `ImageEngine.prepareAllCardSkins` and
 /// `AppViewModel.flashCards`).
@@ -13,8 +13,8 @@ import UIKit
 /// container — not a manifest domain, so there is nothing to declare and nothing
 /// for `mobilebackup2` to carry. Every other feature in this app replaces the
 /// device's own files through a protective backup; a card skin is the case where
-/// that mechanism has nothing to work with, and AirLift's container write is the
-/// only way to reach it.
+/// that mechanism has nothing to work with, and Hotd0g's direct write into
+/// Passbook's mobile-owned Library container is how it is reached.
 ///
 /// ## The cache, and why it has to be invalidated by hand
 ///
@@ -23,8 +23,8 @@ import UIKit
 /// old rendering, and Wallet shows *that* until the leaves are gone. The
 /// reference overwrites `FrontFace`, `Preview` and `PlaceHolder` with the bytes
 /// `corrupted`, which is not a valid cache and makes Passbook re-render. It is a
-/// deliberate act of vandalism rather than a deletion, because a delete through
-/// this tunnel is not offered by the FFI.
+/// deliberate act of vandalism rather than a deletion, because Hotd0g's
+/// primitives are read/list/grant/write rather than a recursive delete.
 struct WalletCard: Identifiable, Hashable, Codable {
     /// The pass identifier, exactly as Passbook writes it.
     let id: String
@@ -136,7 +136,6 @@ enum WalletEngine {
     /// Doing them in one pass would leave a window where the new artwork is in
     /// place and the old rendering is still on top of it.
     static func apply(cards: [WalletCard],
-                      pairingPath: String,
                       log: @escaping (String) -> Void,
                       progress: @escaping (Double) -> Void) async throws {
         let withImages = cards.filter { $0.isSelected && $0.imageData != nil }
@@ -169,11 +168,14 @@ enum WalletEngine {
             }
 
             do {
-                try await Airlift.writeDir(
-                    pairingPath: pairingPath,
-                    sourceDir: stage.path,
-                    targetDir: "\(cardsRoot)/\(identifier).pkpass"
+                let count = try await Hotd0g.writeDirectory(
+                    sourceDirectory: stage.path,
+                    targetDirectory: "\(cardsRoot)/\(identifier).pkpass",
+                    createTarget: true
                 )
+                guard count > 0 else {
+                    throw GoldenNuggetError("No artwork files were written for \(identifier).")
+                }
             } catch {
                 log("  ❌ artwork: \(error.localizedDescription)")
                 continue
@@ -181,8 +183,7 @@ enum WalletEngine {
             log("  ✅ artwork written (\(skins.count) file(s))")
 
             do {
-                try await invalidateCache(identifier: identifier,
-                                          pairingPath: pairingPath)
+                try await invalidateCache(identifier: identifier)
                 log("  ✅ pass cache invalidated")
             } catch {
                 // The artwork is already in place; a stale cache is a cosmetic
@@ -197,14 +198,14 @@ enum WalletEngine {
         }
 
         guard written > 0 else {
-            throw GoldenNuggetError("No card skin was written. The device has to be unlocked "
-                + "with LocalDevVPN up.")
+            throw GoldenNuggetError("No card skin was written. Check that Hotd0g can reach "
+                + "Passbook's card container under /var/mobile/Library/Passes/Cards.")
         }
         log("Applied \(written)/\(withImages.count) card skin(s). Force-quit Wallet to see them.")
     }
 
     /// Replace Passbook's cached renderings with bytes it cannot use.
-    private static func invalidateCache(identifier: String, pairingPath: String) async throws {
+    private static func invalidateCache(identifier: String) async throws {
         let stage = FileManager.default.temporaryDirectory
             .appendingPathComponent("cache-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
@@ -213,35 +214,34 @@ enum WalletEngine {
             try? Data("corrupted".utf8).write(to: stage.appendingPathComponent(leaf))
         }
         // Both spellings exist: which one a device has depends on its iOS
-        // version, and writing a cache that is not there is a no-op rather than
-        // an error — so this is a best-effort loop by design.
+        // version, and `createTarget: false` leaves a cache that is not there
+        // alone instead of creating an empty one — so this is a best-effort
+        // loop by design.
         for ext in [".cache", ".pkcache"] {
-            try? await Airlift.writeDir(
-                pairingPath: pairingPath,
-                sourceDir: stage.path,
-                targetDir: "\(cardsRoot)/\(identifier)\(ext)"
+            _ = try? await Hotd0g.writeDirectory(
+                sourceDirectory: stage.path,
+                targetDirectory: "\(cardsRoot)/\(identifier)\(ext)",
+                createTarget: false
             )
         }
     }
 
-    /// Pull card identifiers out of Passbook's syslog chatter.
+    /// List the cards Passbook already has on this device through Hotd0g.
     ///
-    /// There is no other way to learn which card is in the reader: the hardware
-    /// does not announce itself, Passbook logs it, and the log is a live stream
-    /// over the tunnel rather than a file that can be read after the fact. The
-    /// caller keeps the stream open while the user brings a card up.
+    /// The old AirLift path streamed Passbook's syslog and watched for a card
+    /// identifier to be logged, because an NFC card in the reader was the only
+    /// source it had. Hotd0g can read mobile-owned Library files directly, so the
+    /// installed cards are already present as directories in
+    /// `/var/mobile/Library/Passes/Cards` — `<id>.pkpass`, plus the matching
+    /// `<id>.cache`/`<id>.pkcache`. Listing that directory is deterministic and
+    /// needs no Reader session or syslog stream.
     ///
-    /// Only `WalletCardIDs` decides what a line means. The syslog stream carries
-    /// every process on the device, so handing arbitrary tokens to the UI is
-    /// what produced a page of empty cards.
-    static func scanCards(pairingPath: String,
-                          onFound: @escaping @Sendable (String) -> Void) async throws -> () -> Void {
-        let stop = try await Airlift.streamSyslog(pairingPath: pairingPath) { line in
-            for candidate in WalletCardIDs.identifiers(in: line) {
-                onFound(candidate)
-            }
-        }
-        return stop
+    /// `WalletCardIDs` still owns identifier validation and the placeholder
+    /// denylist, so malformed names and bookkeeping caches never become cards.
+    static func scanCards() async throws -> [String] {
+        let entries = try await Hotd0g.listDirectory(path: cardsRoot)
+        let names = entries.compactMap { $0["name"] as? String }
+        return WalletCardIDs.identifiers(inEntryNames: names)
     }
 }
 

@@ -34,10 +34,10 @@ enum Diagnostics {
             lines.append("  \(resolved)")
         }
         lines.append("  peer \(Tunnel.peerIP):\(Tunnel.servicePort) reachable: \(Tunnel.probePeer())")
-        if let gw = minimuxer.ideviceGateway {
+        if let gw = minimuxer.simpleIDeviceGateway {
             lines.append("  gateway endpoint IP: \(gw.deviceEndpointIp ?? "nil")")
         } else {
-            lines.append("  gateway: not IdeviceGateway")
+            lines.append("  gateway: not SimpleIDeviceGateway")
         }
         lines.append("  pairing type: \(minimuxer.core.getPairingFileType())")
         // Proves whether RSD itself survived: if this works while mobilebackup2
@@ -92,12 +92,12 @@ enum Diagnostics {
     ///   - it must not use the gateway's ordinary service path, because a failed
     ///     connect there calls `invalidateConnection()` and frees the RSD adapter
     ///     the parked mobilebackup2 call is still using (see
-    ///     `IdeviceGateway.probeLockdownAlive()`);
+    ///     `SimpleIDeviceGateway.probeLockdownAlive()`);
     ///   - it must never hang the guard, hence the deadline and the "inconclusive
     ///     means alive" default: nobody should lose a live run because a probe
     ///     could not answer.
     static func deviceLivenessProbe() async -> (alive: Bool, detail: String) {
-        guard let gateway = Minimuxer.shared().ideviceGateway else {
+        guard let gateway = Minimuxer.shared().simpleIDeviceGateway else {
             return (true, "no gateway to probe with — treating the device as alive")
         }
         let answer: Bool? = await AsyncRacing.withDeadline(seconds: 8, fallback: { nil }) {
@@ -131,7 +131,7 @@ enum Diagnostics {
     ///
     /// - Returns: `true`/`false`, or `nil` when the device could not be asked.
     static func backupEncryptionEnabled() async -> Bool? {
-        guard let gateway = Minimuxer.shared().ideviceGateway else { return nil }
+        guard let gateway = Minimuxer.shared().simpleIDeviceGateway else { return nil }
         return try? await gateway.getLockdownBool(key: "WillEncrypt",
                                                  domain: "com.apple.mobile.backup")
     }
@@ -142,7 +142,7 @@ enum Diagnostics {
     /// `oldPassword`. Pass `nil`/empty only when encryption is already off.
     /// Uses the mobilebackup2 ChangePassword channel — no computer needed.
     static func disableBackupEncryption(oldPassword: String?) async throws {
-        guard let gateway = Minimuxer.shared().ideviceGateway else {
+        guard let gateway = Minimuxer.shared().simpleIDeviceGateway else {
             throw GoldenNuggetError("No device gateway available.")
         }
         try await gateway.changeBackupPassword(oldPassword: oldPassword, newPassword: nil)

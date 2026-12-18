@@ -141,7 +141,7 @@ final internal class Mounter {
             verboseLog("[minimuxer] Successfully mounted the image")
         } else {
             // Post-17: both RP and lockdown use mountPersonalizedDdi.
-            // IdeviceGateway handles the RP vs lockdown distinction internally.
+            // SimpleIDeviceGateway handles the RP vs lockdown distinction internally.
             let (imageData, trustcacheData, manifestData) = try loadPost17Image(dmgDocsPath: dmgDocsPath)
             debugLog(
                 "[minimuxer] Mounting DDI " +

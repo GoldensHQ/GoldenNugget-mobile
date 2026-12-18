@@ -127,6 +127,9 @@ struct DaemonsView: View {
             }
             recommendedRow
             NativeNote(String(localized: "Writes /var/db/com.apple.xpc.launchd/disabled.plist. Disabling a daemon stops its service. Only the \(DaemonGroups.allowedKeys.count) labels shown here can ever reach the file."))
+            if ApplyMethodSettings.current == .hotd0g {
+                NativeSafetyNote(String(localized: "Needs full protective backup — Hotd0g cannot reach /var/db/com.apple.xpc.launchd/disabled.plist, so no daemon change can be applied with Hotd0g."))
+            }
         }
     }
 

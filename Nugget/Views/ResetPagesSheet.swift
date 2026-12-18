@@ -75,14 +75,23 @@ struct ResetPagesSheet: View {
     private var pageSection: some View {
         Section("Select the pages you would like to reset.") {
             ForEach(ResetPage.allCases) { page in
+                let blocked = requiresFullBackup(page)
                 Toggle(isOn: binding(for: page)) {
                     HStack {
-                        Text(page.title)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(page.title)
+                            if blocked {
+                                Text("Unavailable with Hotd0g — needs full protective backup")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
+                        }
                         Spacer()
                         Text(fileCount(page)).foregroundStyle(.secondary)
                     }
                 }
                 .tint(.green)
+                .disabled(blocked)
             }
         }
     }
@@ -102,9 +111,12 @@ struct ResetPagesSheet: View {
         } else {
             Section("Writes \(plan.targets.count) file(s) to the device:") {
                 ForEach(plan.targets) { target in
-                    Text("\(shortPath(target.path)) · \(target.kind.rawValue)")
+                    let needsBackup = ApplyMethodSettings.current == .hotd0g
+                        && Hotd0g.requiresFullBackup(path: target.path, deviceVersion: deviceVersion)
+                    Text("\(shortPath(target.path)) · \(target.kind.rawValue)"
+                        + (needsBackup ? " · needs full protective backup (Hotd0g cannot write it)" : ""))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(needsBackup ? .red : .secondary)
                 }
             }
         }
@@ -120,6 +132,14 @@ struct ResetPagesSheet: View {
     /// to read that before the button, not in a failure afterwards.
     private var procedureSection: some View {
         Section {
+            if ApplyMethodSettings.current == .hotd0g {
+                let blocked = ResetPage.allCases.filter { requiresFullBackup($0) }
+                if blocked.isEmpty {
+                    NativeSafetyNote(String(localized: "Every page here is reachable by Hotd0g (it reaches \(Hotd0g.reachableRootDescription))."))
+                } else {
+                    NativeSafetyNote(String(localized: "Disabled under Hotd0g: \(blocked.map(\.title).joined(separator: ", ")). Hotd0g cannot write at least one file these pages reset (it only reaches \(Hotd0g.reachableRootDescription)). Switch the apply method to Protective backup to reset them."))
+                }
+            }
             if isIOS27 {
                 NativeSafetyNote(String(localized: "iOS \(deviceVersion): each nulled file is written as a valid empty plist, not 0 bytes. A 0-byte plist is a truncated plist on this release and crashes SpringBoard at boot. An empty plist parses, and the system falls back to its own defaults."))
             } else {
@@ -150,10 +170,24 @@ struct ResetPagesSheet: View {
         path.split(separator: "/").last.map(String.init) ?? path
     }
 
+    /// Whether selecting `page` would make Hotd0g write a file it cannot reach,
+    /// so the row is disabled instead of letting the reset fail part-way.
+    private func requiresFullBackup(_ page: ResetPage) -> Bool {
+        guard ApplyMethodSettings.current == .hotd0g else { return false }
+        let plan = TweakReset.plan(pages: [page], ios27: isIOS27)
+        return plan.targets.contains {
+            Hotd0g.requiresFullBackup(path: $0.path, deviceVersion: deviceVersion)
+        }
+    }
+
     private func binding(for page: ResetPage) -> Binding<Bool> {
         Binding(
-            get: { selection.contains(page) },
+            get: { !requiresFullBackup(page) && selection.contains(page) },
             set: { on in
+                guard !requiresFullBackup(page) else {
+                    selection.remove(page)
+                    return
+                }
                 if on { selection.insert(page) } else { selection.remove(page) }
             })
     }

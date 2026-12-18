@@ -52,7 +52,7 @@ idevice = { path = "vendor/idevice" }
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+lto = false
 
 # Vendored plist_ffi without its `cdylib` crate-type. Building a Mach-O dylib
 # needs ld64 with iOS support, which the open-source lld does not have, and the

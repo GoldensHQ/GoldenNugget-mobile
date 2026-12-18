@@ -65,6 +65,7 @@ TRI_STATE_FACTORIES = {
     "GlassFeatureFlagTweak",
     "UIKitInternalBooleanTweak",
     "MailSearchReceiverPreference",
+    "HandoffPreferenceTweak",
 }
 # Factories the compiler dispatches on by name; anything else must be in one of
 # the sets above or the plain shapes (`BasicPlistTweak`, `AdvancedPlistTweak`,
@@ -78,6 +79,7 @@ SUPPORTED_NAMED_FACTORIES = {
     "DirectionalScrollDurationTweak", "UIKitAnimationScaleTweak",
     "GlassLegibilityTweak", "DisableDynamicIslandTweak",
     "PosterKitOverrides", "WallpaperPreferencesTweak",
+    "HandoffPreferenceTweak", "DuoLimitedResizingApp",
 }
 
 # How many registry rows one chunk file carries.  Small files of small

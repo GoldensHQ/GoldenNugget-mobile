@@ -5,8 +5,6 @@ let package = Package(
     name: "MinimuxerGateway",
     platforms: [
         .iOS(.v14),
-        .macOS(.v11),
-        .tvOS(.v14)
     ],
     products: [
         .library(
@@ -14,25 +12,20 @@ let package = Package(
             targets: ["DeviceGatewayAPI"]
         ),
         .library(
-            name: "IdeviceGateway",
-            targets: ["IdeviceGateway"]
+            name: "SimpleIDeviceGateway",
+            targets: ["SimpleIDeviceGateway"]
         ),
         .library(
-            name: "IdeviceGateway-Dynamic",
+            name: "SimpleIDeviceGateway-Dynamic",
             type: .dynamic,
-            targets: ["IdeviceGateway"]
+            targets: ["SimpleIDeviceGateway"]
         )
     ],
     dependencies: [
-        .package(path: "../MinimuxerCommon")
+        .package(path: "../MinimuxerCommon"),
+        .package(name: "SimpleIDevice", path: "../../../simpleidevice/swift")
     ],
     targets: [
-        .binaryTarget(
-            name: "IDevice",
-            path: "../IDevice.xcframework"
-        ),
-
-        // Base API Target
         .target(
             name: "DeviceGatewayAPI",
             dependencies: [
@@ -40,8 +33,7 @@ let package = Package(
             ],
             path: ".",
             exclude: [
-                "idevice",
-                "libimobiledevice"
+                "simpleidevice"
             ],
             sources: [
                 "BaseDeviceGateway.swift",
@@ -51,16 +43,14 @@ let package = Package(
             ]
         ),
 
-        // Dynamic Idevice Target
         .target(
-            name: "IdeviceGateway",
+            name: "SimpleIDeviceGateway",
             dependencies: [
                 "DeviceGatewayAPI",
                 .product(name: "MinimuxerCommon", package: "MinimuxerCommon"),
-                "IDevice"
+                .product(name: "SimpleIDevice", package: "SimpleIDevice")
             ],
-            path: "idevice"
+            path: "simpleidevice"
         )
-    ],
-    cxxLanguageStandard: .cxx17
+    ]
 )

@@ -193,6 +193,179 @@ final class StatusBarArchiveClassNameProbe: NSObject, NSCoding {
     func encode(with coder: NSCoder) {}
 }
 
+/// One value in the keyed archive graph. Primitives and UIDs are inline values;
+/// UIDs point at an index in `$objects`, like `plistlib.UID` on the desktop.
+private indirect enum StatusBarArchivePlistValue {
+    case null
+    case bool(Bool)
+    case int(Int)
+    case string(String)
+    case data(Data)
+    case uid(Int)
+    case array([StatusBarArchivePlistValue])
+    case dict([String: StatusBarArchivePlistValue])
+}
+
+/// Minimal binary-plist writer with UID support.
+///
+/// `PropertyListSerialization` cannot write `NSKeyedArchiver` UIDs on Linux,
+/// and Foundation's `NSKeyedArchiver` derives `$classes` from the Swift class
+/// hierarchy, which cannot express SpringBoard's SystemStatus class chain.
+/// The desktop writer builds the `$objects` graph by hand for the same reason;
+/// this is its Swift counterpart.
+private enum StatusBarArchiveBinaryPlist {
+    private enum Node {
+        case null
+        case bool(Bool)
+        case int(Int)
+        case string(String)
+        case data(Data)
+        case uid(Int)
+        case array([Int])
+        case dict([(Int, Int)])
+    }
+
+    static func serialise(_ root: StatusBarArchivePlistValue) -> Data {
+        var nodes: [Node] = []
+
+        func flatten(_ value: StatusBarArchivePlistValue) -> Int {
+            switch value {
+            case .null:
+                nodes.append(.null)
+                return nodes.count - 1
+            case .bool(let b):
+                nodes.append(.bool(b))
+                return nodes.count - 1
+            case .int(let i):
+                nodes.append(.int(i))
+                return nodes.count - 1
+            case .string(let s):
+                nodes.append(.string(s))
+                return nodes.count - 1
+            case .data(let d):
+                nodes.append(.data(d))
+                return nodes.count - 1
+            case .uid(let u):
+                nodes.append(.uid(u))
+                return nodes.count - 1
+            case .array(let values):
+                let index = nodes.count
+                nodes.append(.null)
+                let refs = values.map { flatten($0) }
+                nodes[index] = .array(refs)
+                return index
+            case .dict(let map):
+                let index = nodes.count
+                nodes.append(.null)
+                let keys = map.keys.sorted()
+                let pairs = keys.map { key in
+                    (flatten(.string(key)), flatten(map[key]!))
+                }
+                nodes[index] = .dict(pairs)
+                return index
+            }
+        }
+
+        let top = flatten(root)
+        let refSize = byteCount(nodes.count - 1)
+        var output = Data("bplist00".utf8)
+        var offsets: [Int] = []
+        offsets.reserveCapacity(nodes.count)
+
+        func appendInt(_ value: Int, bytes: Int) {
+            for shift in stride(from: (bytes - 1) * 8, through: 0, by: -8) {
+                output.append(UInt8((value >> shift) & 0xff))
+            }
+        }
+
+        func appendCount(_ count: Int, nibbleBase: UInt8) {
+            if count < 15 {
+                output.append(nibbleBase | UInt8(count))
+            } else {
+                output.append(nibbleBase | 0x0f)
+                appendSizedInteger(count)
+            }
+        }
+
+        func appendSizedInteger(_ value: Int) {
+            if value < 0 {
+                output.append(0x13)
+                appendInt(value, bytes: 8)
+            } else if value < 1 << 8 {
+                output.append(0x10)
+                appendInt(value, bytes: 1)
+            } else if value < 1 << 16 {
+                output.append(0x11)
+                appendInt(value, bytes: 2)
+            } else if value < 1 << 32 {
+                output.append(0x12)
+                appendInt(value, bytes: 4)
+            } else {
+                output.append(0x13)
+                appendInt(value, bytes: 8)
+            }
+        }
+
+        for node in nodes {
+            offsets.append(output.count)
+            switch node {
+            case .null:
+                output.append(0x00)
+            case .bool(let b):
+                output.append(b ? 0x09 : 0x08)
+            case .int(let i):
+                appendSizedInteger(i)
+            case .string(let s):
+                let ascii = s.unicodeScalars.allSatisfy { $0.value < 0x80 }
+                if ascii {
+                    let bytes = Array(s.utf8)
+                    appendCount(bytes.count, nibbleBase: 0x50)
+                    output.append(contentsOf: bytes)
+                } else {
+                    let units = Array(s.utf16)
+                    appendCount(units.count, nibbleBase: 0x60)
+                    for unit in units {
+                        output.append(UInt8((unit >> 8) & 0xff))
+                        output.append(UInt8(unit & 0xff))
+                    }
+                }
+            case .data(let d):
+                appendCount(d.count, nibbleBase: 0x40)
+                output.append(d)
+            case .uid(let u):
+                let bytes = u == 0 ? 1 : byteCount(u)
+                output.append(0x80 | UInt8(max(0, bytes - 1)))
+                appendInt(u, bytes: bytes)
+            case .array(let refs):
+                appendCount(refs.count, nibbleBase: 0xa0)
+                for ref in refs { appendInt(ref, bytes: refSize) }
+            case .dict(let pairs):
+                appendCount(pairs.count, nibbleBase: 0xd0)
+                for pair in pairs { appendInt(pair.0, bytes: refSize) }
+                for pair in pairs { appendInt(pair.1, bytes: refSize) }
+            }
+        }
+
+        let offsetTableOffset = output.count
+        let offsetSize = byteCount(offsetTableOffset)
+        for offset in offsets { appendInt(offset, bytes: offsetSize) }
+        output.append(contentsOf: [0, 0, 0, 0, 0, 0])
+        output.append(UInt8(offsetSize))
+        output.append(UInt8(refSize))
+        appendInt(nodes.count, bytes: 8)
+        appendInt(top, bytes: 8)
+        appendInt(offsetTableOffset, bytes: 8)
+        return output
+    }
+
+    private static func byteCount(_ value: Int) -> Int {
+        if value < 1 << 8 { return 1 }
+        if value < 1 << 16 { return 2 }
+        if value < 1 << 32 { return 4 }
+        return 8
+    }
+}
+
 enum StatusBarArchive {
     /// HomeDomain path, relative to `/var/mobile`.
     static let relativePath = "/Library/SpringBoard/StatusBarOverrides.archive"
@@ -204,6 +377,10 @@ enum StatusBarArchive {
     static let maxBadgeLength = 8
     /// The classic tweak let the UI reach 5; iOS itself draws 0-4, so 5 clamps.
     static let maxBars = 5
+    /// iOS draws at most three Wi-Fi bars.
+    static let maxWifiBars = 3
+    /// Clock text and breadcrumb title fit the STStatusBarDataStringEntry field.
+    static let maxTextLength = 64
 
     static let recordClassName = "_SBSystemStatusStatusBarOverridesArchiveRecord"
     static let dataClassName = "STStatusBarData"
@@ -254,39 +431,219 @@ enum StatusBarArchive {
         let primary = truncate(overrides.carrierName, max: maxCarrierLength)
         let secondary = truncate(overrides.secondaryCarrierName, max: maxCarrierLength)
 
-        var primaryEntry: StatusBarArchiveCellularEntry?
-        if let primary {
-            primaryEntry = StatusBarArchiveCellularEntry(
-                string: primary,
-                badge: truncateBadge(overrides.serviceBadge.text),
-                displayValue: clampBars(overrides.signalBars.set
-                                        ? overrides.signalBars.value : nil),
-                networkType: overrides.dataNetworkType.set ? max(0, min(30, overrides.dataNetworkType.value)) : 0)
-        }
-        var secondaryEntry: StatusBarArchiveCellularEntry?
-        if let secondary {
-            secondaryEntry = StatusBarArchiveCellularEntry(
-                string: secondary,
-                badge: truncateBadge(overrides.secondaryServiceBadge.text),
-                displayValue: clampBars(overrides.secondarySignalBars.set
-                                        ? overrides.secondarySignalBars.value : nil),
-                networkType: overrides.secondaryDataNetworkType.set ? max(0, min(30, overrides.secondaryDataNetworkType.value)) : 0)
+        var objects: [StatusBarArchivePlistValue] = [.string("$null")]
+
+        @discardableResult
+        func add(_ value: StatusBarArchivePlistValue) -> Int {
+            objects.append(value)
+            return objects.count - 1
         }
 
-        let record = StatusBarArchiveRecord(
-            data: StatusBarArchiveData(cellularEntry: primaryEntry,
-                                       secondaryCellularEntry: secondaryEntry))
-        let archiver = NSKeyedArchiver(requiringSecureCoding: false)
-        // SpringBoard resolves these names itself, so they have to be what lands
-        // in `$classname` — not this app's Swift type names. One registration
-        // each: `setClassName(_:for:)` replaces the mapping, so naming the Swift
-        // class first and the device name second would only ever keep the last.
-        archiver.setClassName(recordClassName, for: StatusBarArchiveRecord.self)
-        archiver.setClassName(dataClassName, for: StatusBarArchiveData.self)
-        archiver.setClassName(cellularClassName, for: StatusBarArchiveCellularEntry.self)
-        archiver.encode(record, forKey: NSKeyedArchiveRootObjectKey)
-        archiver.finishEncoding()
-        return archiver.encodedData
+        var pendingClasses: [(entry: Int, name: String, chain: [String])] = []
+
+        func addEntry(_ fields: [String: StatusBarArchivePlistValue],
+                      className: String, chain: [String]) -> Int {
+            var map = fields
+            map["$class"] = .null
+            let index = add(.dict(map))
+            pendingClasses.append((index, className, chain))
+            return index
+        }
+
+        // Root and statusBarData first, like the stock archiver.
+        let rootIndex = add(.dict([:]))
+        let dataIndex = add(.dict([:]))
+        var root = objects[rootIndex]
+        var data = objects[dataIndex]
+
+        func set(_ key: String, _ value: StatusBarArchivePlistValue,
+                 in object: inout StatusBarArchivePlistValue) {
+            if case .dict(var map) = object {
+                map[key] = value
+                object = .dict(map)
+            }
+        }
+
+        set("statusBarData", .uid(dataIndex), in: &root)
+
+        let cellularChain = ["STStatusBarDataCellularEntry", "STStatusBarDataNetworkEntry",
+                             "STStatusBarDataIntegerEntry", "STStatusBarDataEntry", "NSObject"]
+        let stringChain = ["STStatusBarDataStringEntry", "STStatusBarDataEntry", "NSObject"]
+        let batteryChain = ["STStatusBarDataBatteryEntry", "STStatusBarDataEntry", "NSObject"]
+        let wifiChain = ["STStatusBarDataWifiEntry", "STStatusBarDataNetworkEntry",
+                         "STStatusBarDataIntegerEntry", "STStatusBarDataEntry", "NSObject"]
+        let entryChain = ["STStatusBarDataEntry", "NSObject"]
+        let locationChain = ["STStatusBarDataLocationEntry", "STStatusBarDataEntry", "NSObject"]
+        let quietChain = ["STStatusBarDataQuietModeEntry", "STStatusBarDataBoolImageEntry",
+                          "STStatusBarDataImageEntry", "STStatusBarDataEntry", "NSObject"]
+        let bluetoothChain = ["STStatusBarDataBluetoothEntry", "STStatusBarDataEntry", "NSObject"]
+        let boolChain = ["STStatusBarDataBoolEntry", "STStatusBarDataEntry", "NSObject"]
+
+        func addCellular(carrier: String, badge: String?, bars: Int?,
+                         networkType: Int) -> Int {
+            let textIndex = add(.string(carrier))
+            var fields: [String: StatusBarArchivePlistValue] = [
+                "string": .uid(textIndex),
+                "crossfadeString": .uid(textIndex),
+                "badgeString": badge.map { .uid(add(.string($0))) } ?? .uid(0),
+                "callForwardingEnabled": .bool(false),
+                "displayRawValue": .int(0),
+                "enabled": .bool(true),
+                "isBootstrapCellular": .bool(false),
+                "lowDataModeActive": .bool(false),
+                "numberSharingState": .int(0),
+                "rawValue": .int(0),
+                "showsSOSWhenDisabled": .bool(false),
+                "sosAvailable": .bool(false),
+                "status": .int(5),
+                "suffixString": .uid(0),
+                "type": .int(max(0, min(30, networkType))),
+                "wifiCallingEnabled": .bool(false),
+            ]
+            if let bars { fields["displayValue"] = .int(max(0, min(maxBars, bars))) }
+            return addEntry(fields, className: "STStatusBarDataCellularEntry", chain: cellularChain)
+        }
+
+        func addStringEntry(_ text: String) -> Int {
+            addEntry(["enabled": .bool(true),
+                      "stringValue": .uid(add(.string(text)))],
+                     className: "STStatusBarDataStringEntry", chain: stringChain)
+        }
+
+        if let primary {
+            let bars = overrides.signalBars.set ? overrides.signalBars.value : nil
+            let type = overrides.dataNetworkType.set ? overrides.dataNetworkType.value : 0
+            set("cellularEntry",
+                .uid(addCellular(carrier: primary,
+                                 badge: truncateBadge(overrides.serviceBadge.text),
+                                 bars: bars, networkType: type)),
+                in: &data)
+        }
+        if let secondary {
+            let bars = overrides.secondarySignalBars.set ? overrides.secondarySignalBars.value : nil
+            let type = overrides.secondaryDataNetworkType.set ? overrides.secondaryDataNetworkType.value : 0
+            set("secondaryCellularEntry",
+                .uid(addCellular(carrier: secondary,
+                                 badge: truncateBadge(overrides.secondaryServiceBadge.text),
+                                 bars: bars, networkType: type)),
+                in: &data)
+        }
+
+        if let time = truncateText(overrides.timeText) {
+            let entry = addStringEntry(time)
+            set("timeEntry", .uid(entry), in: &data)
+            set("shortTimeEntry", .uid(entry), in: &data)
+        }
+        if overrides.batteryCapacity.set {
+            let capacity = max(0, min(100, overrides.batteryCapacity.value))
+            set("mainBatteryEntry", .uid(addEntry([
+                "capacity": .int(capacity),
+                "detailString": .uid(0),
+                "enabled": .bool(true),
+                "prominentlyShowsDetailString": .int(0),
+                "saverModeActive": .int(0),
+                "state": .int(0),
+            ], className: "STStatusBarDataBatteryEntry", chain: batteryChain)), in: &data)
+        }
+        if overrides.wifiBars.set {
+            let bars = max(0, min(maxWifiBars, overrides.wifiBars.value))
+            set("wifiEntry", .uid(addEntry([
+                "displayRawValue": .int(0),
+                "displayValue": .int(bars),
+                "enabled": .bool(true),
+                "lowDataModeActive": .bool(false),
+                "rawValue": .int(bars),
+                "status": .int(5),
+                "string": .uid(0),
+                "type": .int(0),
+            ], className: "STStatusBarDataWifiEntry", chain: wifiChain)), in: &data)
+        }
+        if let crumb = truncateText(overrides.breadcrumb) {
+            set("backNavigationEntry", .uid(addStringEntry(crumb)), in: &data)
+        }
+
+        func hidden(_ item: StatusBarItem) -> Bool {
+            overrides.itemShown[item] == false
+        }
+        if hidden(.vpn) {
+            set("vpnEntry", .uid(addEntry(["enabled": .bool(false)],
+                                          className: "STStatusBarDataEntry", chain: entryChain)), in: &data)
+        }
+        if hidden(.location) {
+            set("locationEntry", .uid(addEntry(["enabled": .bool(false), "type": .int(0)],
+                                               className: "STStatusBarDataLocationEntry", chain: locationChain)), in: &data)
+        }
+        if hidden(.rotationLock) {
+            set("rotationLockEntry", .uid(addEntry(["enabled": .bool(false)],
+                                                   className: "STStatusBarDataEntry", chain: entryChain)), in: &data)
+        }
+        if hidden(.alarm) {
+            set("alarmEntry", .uid(addEntry(["enabled": .bool(false)],
+                                            className: "STStatusBarDataEntry", chain: entryChain)), in: &data)
+        }
+        if hidden(.quietMode) {
+            set("quietModeEntry", .uid(addEntry([
+                "boolValue": .bool(false),
+                "enabled": .bool(false),
+                "focusName": .uid(0),
+                "imageName": .uid(0),
+            ], className: "STStatusBarDataQuietModeEntry", chain: quietChain)), in: &data)
+        }
+        if hidden(.bluetooth) {
+            set("bluetoothEntry", .uid(addEntry([
+                "batteryEntry": .uid(0),
+                "enabled": .bool(false),
+                "state": .int(0),
+            ], className: "STStatusBarDataBluetoothEntry", chain: bluetoothChain)), in: &data)
+        }
+        if overrides.ringerSilenceHidden {
+            set("ringerSilenceEntry", .uid(addEntry([
+                "boolValue": .bool(false),
+                "enabled": .bool(false),
+            ], className: "STStatusBarDataBoolEntry", chain: boolChain)), in: &data)
+        }
+
+        var classUIDs: [String: Int] = [:]
+        for item in pendingClasses {
+            let uid: Int
+            if let existing = classUIDs[item.name] {
+                uid = existing
+            } else {
+                uid = add(.dict(["$classes": .array(item.chain.map { .string($0) }),
+                                 "$classname": .string(item.name)]))
+                classUIDs[item.name] = uid
+            }
+            if case .dict(var map) = objects[item.entry] {
+                map["$class"] = .uid(uid)
+                objects[item.entry] = .dict(map)
+            }
+        }
+
+        let dataClass = add(.dict(["$classes": .array([.string(dataClassName), .string("NSObject")]),
+                                   "$classname": .string(dataClassName)]))
+        set("$class", .uid(dataClass), in: &data)
+        let setClass = add(.dict(["$classes": .array([.string("NSSet"), .string("NSObject")]),
+                                  "$classname": .string("NSSet")]))
+        let emptySet = add(.dict(["$class": .uid(setClass), "NS.objects": .array([])]))
+        set("suppressedBackgroundActivityIdentifiers", .uid(emptySet), in: &root)
+        let recordClass = add(.dict(["$classes": .array([.string(recordClassName), .string("NSObject")]),
+                                     "$classname": .string(recordClassName)]))
+        set("$class", .uid(recordClass), in: &root)
+        objects[rootIndex] = root
+        objects[dataIndex] = data
+
+        let top: StatusBarArchivePlistValue = .dict([
+            "$archiver": .string("NSKeyedArchiver"),
+            "$version": .int(100000),
+            "$top": .dict(["root": .uid(rootIndex)]),
+            "$objects": .array(objects),
+        ])
+        return StatusBarArchiveBinaryPlist.serialise(top)
+    }
+
+    private static func truncateText(_ field: StatusBarOverrides.Field) -> String? {
+        guard field.set else { return nil }
+        return String(field.text.prefix(maxTextLength))
     }
 
     /// `_truncate` (`statusbar_archive.py:94`): an explicitly **set** empty
@@ -482,16 +839,16 @@ enum StatusBarArchive {
     /// dropped rather than report success as though everything landed.
     static func droppedFields(_ overrides: StatusBarOverrides) -> [String] {
         var dropped: [String] = []
-        if overrides.timeText.set { dropped.append("time") }
         if overrides.dateText.set { dropped.append("date") }
-        if overrides.breadcrumb.set { dropped.append("breadcrumb") }
         if overrides.batteryDetail.set { dropped.append("battery detail") }
-        if overrides.batteryCapacity.set { dropped.append("battery capacity") }
-        if overrides.wifiBars.set { dropped.append("wifi bars") }
         if overrides.rawSignalShown { dropped.append("raw signal") }
         if overrides.cellularServiceShown.set { dropped.append("cellular service") }
         if overrides.secondaryCellularConfigured.set { dropped.append("secondary cellular") }
-        if !overrides.itemShown.isEmpty { dropped.append("item toggles") }
+        let archiveItems: Set<StatusBarItem> = [.quietMode, .bluetooth, .alarm,
+                                                .location, .rotationLock, .vpn]
+        if overrides.itemShown.keys.contains(where: { !archiveItems.contains($0) }) {
+            dropped.append("item toggles")
+        }
         return dropped
     }
 }

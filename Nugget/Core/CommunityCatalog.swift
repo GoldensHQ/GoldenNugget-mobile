@@ -49,6 +49,7 @@ enum CommunityCatalog {
     struct Index {
         let entries: [Entry]
         let rejected: Int
+        let publishedAt: Int
         var cached = false
     }
 
@@ -76,8 +77,15 @@ enum CommunityCatalog {
                 } catch { rejected += 1 }
             }
         }
+        let published: Int
+        if let value = root["generated"] as? NSNumber {
+            published = value.intValue
+        } else if let value = root["generated"] as? Int {
+            published = value
+        } else { published = 0 }
         return Index(entries: result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending },
-                     rejected: rejected)
+                     rejected: rejected,
+                     publishedAt: published > 0 ? published : 0)
     }
     private static func parseEntry(_ raw: Any, template: Bool) throws -> Entry {
         guard let row = raw as? [String: Any], let id = row["id"] as? String,
@@ -199,5 +207,14 @@ enum CommunityCatalog {
         let result = GoldenNuggetPresets.importPreset(from: file, newName: name)
         guard result.0 else { throw CommunityError(result.1) }
         return result.1
+    }
+}
+
+extension CommunityCatalog {
+    static func publishedText(_ timestamp: Int) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.timeZone = .current
+        return formatter.string(from: Date(timeIntervalSince1970: Double(timestamp)))
     }
 }

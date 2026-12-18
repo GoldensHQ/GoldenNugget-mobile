@@ -402,7 +402,7 @@ do {
     check(round.secondary.name == nil, "no secondary entry")
 
     let dropped = StatusBarArchive.droppedFields(archiveOverrides)
-    check(dropped.contains("time"), "the unsupported time override is reported as dropped")
+    check(!dropped.contains("time"), "the time override is delivered by the archive")
 
     // Long carrier truncation.
     var longName = StatusBarOverrides()

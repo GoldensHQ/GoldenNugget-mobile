@@ -4,8 +4,8 @@ import Foundation
 //
 // WHY THIS TYPE EXISTS
 //
-// `IdeviceGateway` reports every failure as
-// `IdeviceGatewayError(.serviceError, reason: String)` — the FFI error code is
+// `SimpleIDeviceGateway` reports every failure as
+// `SimpleIDeviceGatewayError(.serviceError, reason: String)` — the FFI error code is
 // discarded and only the message survives.  The engine therefore had to decide
 // "is this worth retrying?" by grepping `String(describing: error).lowercased()`,
 // which is how two overlapping predicates appeared
@@ -215,7 +215,7 @@ enum TransportFailure: Error, LocalizedError {
                 + "the app sends can cause this, and the currently loaded binary is not a suspect. "
                 + "The device-side backup daemon is the one not talking: it wedges on a request it cannot "
                 + "process and stays wedged across app restarts, so REBOOT THE DEVICE before "
-                + "retrying. Background: scripts/patch-idevice-target-identifier.sh"
+                + "retrying."
 
         case .streamStalled(let label, let held, let verdict):
             var s = "the \(label) stream went quiet for \(held)s — neither the host callbacks "
@@ -379,7 +379,7 @@ enum TransportFailureClassifier {
 
     /// "The exchange ended without the device finishing the work."
     ///
-    /// Both spellings are produced by `IdeviceGateway.syncRestoreBackup`: one
+    /// Both spellings are produced by `SimpleIDeviceGateway.syncRestoreBackup`: one
     /// when the device named an error code in its final plist, one when it named
     /// nothing and simply stopped before the end.  They share a case because the
     /// operator action is the same — look at the manifest and the host-side

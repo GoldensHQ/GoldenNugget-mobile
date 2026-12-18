@@ -57,5 +57,6 @@ with tempfile.TemporaryDirectory(prefix="posterboard-preservation-") as work:
     main = Path(work) / "main.swift"
     binary = Path(work) / "check"
     main.write_text(source + support + harness)
-    subprocess.run(["xcrun", "swiftc", "-warnings-as-errors", str(main), "-o", str(binary)], check=True)
+    swiftc = ["xcrun", "swiftc"] if subprocess.run(["which", "xcrun"], capture_output=True).returncode == 0 else ["swiftc"]
+    subprocess.run(swiftc + ["-warnings-as-errors", str(main), "-o", str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

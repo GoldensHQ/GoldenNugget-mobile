@@ -78,18 +78,12 @@ enum AppDestination: String, CaseIterable, Identifiable, Hashable {
 
     /// Whether the shells may offer this destination at all.
     ///
-    /// Two questions in one place, because both shells ask both: the HotLoad
-    /// policy can hide a feature for a device/version pair, and Airlift's
-    /// availability gate makes the two RemotePairing-dependent pages pointless
-    /// on a device that cannot use them. A row that opens a page saying "not
-    /// available" is worse than no row.
+    /// The HotLoad policy can hide a feature for a device/version pair. Wallet and
+    /// Passcode are always offered otherwise: their writes go through Hotd0g and
+    /// need no AirLift availability gate, pairing record, or tunnel. A row that
+    /// opens a page saying "not available" is worse than no row.
     func isAvailable(policy: HotLoadPolicy, device: DeviceIdentity) -> Bool {
-        guard allowed(by: policy) else { return false }
-        if self == .wallet || self == .passcode {
-            return !AirliftAvailability.isHidden(deviceVersion: device.version,
-                                                 buildVersion: device.buildVersion)
-        }
-        return true
+        allowed(by: policy)
     }
 
     /// The phone tab this destination is the root of, if it is one.

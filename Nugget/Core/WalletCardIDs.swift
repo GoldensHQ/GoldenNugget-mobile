@@ -108,6 +108,24 @@ enum WalletCardIDs {
         return !placeholders.contains(value)
     }
 
+    /// Every card identifier represented by a directory entry name in
+    /// `Library/Passes/Cards`. Hotd0g lists the directory; Passbook names each
+    /// pass as `<id>.pkpass` with `<id>.cache` or `<id>.pkcache` beside it.
+    static func identifiers(inEntryNames names: [String]) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for name in names.sorted() {
+            var identifier: String?
+            for ext in [".pkpass", ".cache", ".pkcache"] where name.hasSuffix(ext) {
+                identifier = cleanIdentifier(String(name.dropLast(ext.count)))
+                break
+            }
+            guard let identifier, seen.insert(identifier).inserted else { continue }
+            result.append(identifier)
+        }
+        return result
+    }
+
     /// Every real card identifier in one log line, without duplicates.
     static func identifiers(in line: String) -> [String] {
         let lineRange = NSRange(line.startIndex..., in: line)

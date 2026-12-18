@@ -218,7 +218,7 @@ enum BackupInjector {
         if prune {
             AppLog.write("Pruning Manifest.db…")
             let pruneStage = StageTimer("prune Manifest.db")
-            store.pruneToDiskState()
+            try store.pruneToDiskState()
             pruneStage.done()
         } else {
             AppLog.write("Partial Restore: synthesising the backup, nothing to prune.")

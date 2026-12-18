@@ -56,6 +56,11 @@ struct ManifestStore {
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
     }
 
+    /// Declared payload size from a manifest `file` blob.
+    static func declaredSize(fromBlob blob: Data) -> Int? {
+        mbFileBlobSize(blob)
+    }
+
     /// Delete every `Files` row of one domain and return how many were removed.
     ///
     /// Used when seeding a retained manifest for a *merged* pull: a container
@@ -296,7 +301,7 @@ struct ManifestStore {
     ///
     /// - Returns: nil when there was no Manifest.db to prune.
     @discardableResult
-    func pruneToDiskState() -> PruneReport? {
+    func pruneToDiskState() throws -> PruneReport? {
         guard exists else {
             AppLog.write("Prune Manifest.db: no Manifest.db at \(dbPath) — skipped")
             return nil
@@ -307,15 +312,12 @@ struct ManifestStore {
         }
         defer { sqlite3_close(db) }
 
-        // Roll the whole rewrite back if any step fails: a half-pruned manifest
-        // is worse than an unpruned one, because the device then sees rows whose
-        // payloads are gone (MBErrorDomain/205) with no way to tell which
-        // failure produced them.
         var stmt: OpaquePointer?
         var keepIDs: [String] = []
         var rowCount = 0
-        var payloadLess = 0
-        var payloadLessSample: [String] = []
+        var missingOrInvalid: [String] = []
+        var sizeRepairs: [(fileID: String, blob: Data)] = []
+        var repairedSizes: [String] = []
         var keptFlags: [Int32: Int] = [:]
 
         guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else {
@@ -330,15 +332,7 @@ struct ManifestStore {
             }
         }
 
-        // Phase 1: apply the keep-set to every row.
-        //
-        // The keep-set is GoldenNugget's predicate on `(domain, relativePath)`
-        // — see `ProtectiveBackup.keepsRow`.  It used to be "the payload exists
-        // on disk", which answers a *different* question: it keeps a row the
-        // keep-set excludes as long as something was uploaded for it, and it
-        // drops a symlink row, whose payload never exists.  The reference
-        // resolves both by predicate, so this does too.
-        if sqlite3_prepare_v2(db, "SELECT fileID, domain, relativePath, flags FROM Files",
+        if sqlite3_prepare_v2(db, "SELECT fileID, domain, relativePath, flags, file FROM Files",
                               -1, &stmt, nil) == SQLITE_OK, let stmt {
             defer { sqlite3_finalize(stmt) }
             while sqlite3_step(stmt) == SQLITE_ROW {
@@ -353,33 +347,89 @@ struct ManifestStore {
                     continue
                 }
 
-                // Only regular files carry a `<aa>/<fileID>` payload, so only
-                // they are subject to the payload test.  GoldenNugget spells the
-                // rule as `flags == 1 and not payload_exists`, and the flags it
-                // does NOT name are the reason: a directory row (2) must survive
-                // without a payload — "dropping them makes the restore agent fail
-                // with renameatx ENOENT" — and a symlink row (4) has no payload
-                // by definition and must survive all the same.
-                if flags == 1,
-                   !FileManager.default.fileExists(atPath: payloadURL(forFileID: fileID).path) {
-                    payloadLess += 1
-                    if payloadLessSample.count < 5 {
-                        payloadLessSample.append("\(domain)/\(relPath)")
+                if flags == 1 {
+                    let payloadURL = payloadURL(forFileID: fileID)
+                    let actualSize = (try? FileManager.default.attributesOfItem(atPath: payloadURL.path)[.size] as? NSNumber)?.intValue
+                    let blobCount = sqlite3_column_bytes(stmt, 4)
+                    var blobData: Data?
+                    let declaredSize: Int?
+                    if blobCount > 0, let raw = sqlite3_column_blob(stmt, 4) {
+                        let data = Data(bytes: raw, count: Int(blobCount))
+                        blobData = data
+                        declaredSize = ManifestStore.declaredSize(fromBlob: data)
+                    } else {
+                        declaredSize = nil
                     }
-                    continue
+                    guard let actualSize else {
+                        if missingOrInvalid.count < 8 {
+                            missingOrInvalid.append("\(domain)/\(relPath) (payload missing)")
+                        } else {
+                            missingOrInvalid.append("\(domain)/\(relPath)")
+                        }
+                        continue
+                    }
+                    if let declaredSize, declaredSize != actualSize {
+                        // Live SQLite databases can change between the device's
+                        // metadata snapshot and the payload stream (the payload
+                        // here is valid and its Digest matches).  Repair the
+                        // stale Size in the blob instead of refusing a usable
+                        // backup.  Only a blob that cannot be rewritten fails.
+                        if let blobData, let patched = try? patchMBFileSize(blobData, size: actualSize) {
+                            sizeRepairs.append((fileID, patched))
+                            if repairedSizes.count < 8 {
+                                repairedSizes.append("\(domain)/\(relPath) (declared \(declaredSize) != actual \(actualSize))")
+                            }
+                        } else {
+                            if missingOrInvalid.count < 8 {
+                                missingOrInvalid.append("\(domain)/\(relPath) (declared Size \(declaredSize) != actual \(actualSize))")
+                            } else {
+                                missingOrInvalid.append("\(domain)/\(relPath)")
+                            }
+                            continue
+                        }
+                    }
                 }
                 keepIDs.append(fileID)
                 keptFlags[flags, default: 0] += 1
             }
         }
 
-        if payloadLess > 0 {
-            AppLog.write("Prune: dropping \(payloadLess) row(s) the keep-set named but that have no "
-                + "payload on disk (e.g. \(payloadLessSample.joined(separator: ", "))) — a file row "
-                + "without a payload is what the device reports as MBErrorDomain/205")
+        if !missingOrInvalid.isEmpty {
+            let sample = missingOrInvalid.prefix(5).joined(separator: ", ")
+            AppLog.write("Prune: \(missingOrInvalid.count) kept row(s) have missing/mismatched payloads: \(sample)")
+            throw GoldenNuggetError(
+                "The backup is missing or has invalid payloads for \(missingOrInvalid.count) protected file(s) "
+                + "(e.g. \(sample)). No manifest rows were pruned. Do not restore this incomplete backup.")
         }
 
-        // Phase 2: rewrite the table against the keep set.
+        if !sizeRepairs.isEmpty {
+            var update: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "UPDATE Files SET file = ? WHERE fileID = ?",
+                                     -1, &update, nil) == SQLITE_OK, let update else {
+                AppLog.write("Prune Manifest.db: could not prepare the Size repair — skipped")
+                return nil
+            }
+            for repair in sizeRepairs {
+                sqlite3_reset(update)
+                sqlite3_clear_bindings(update)
+                _ = repair.blob.withUnsafeBytes {
+                    sqlite3_bind_blob(update, 1, $0.baseAddress, Int32(repair.blob.count),
+                                      ManifestSchema.transient)
+                }
+                _ = repair.fileID.withCString {
+                    sqlite3_bind_text(update, 2, $0, -1, ManifestSchema.transient)
+                }
+                guard sqlite3_step(update) == SQLITE_DONE else {
+                    sqlite3_finalize(update)
+                    AppLog.write("Prune Manifest.db: Size repair failed — skipped")
+                    return nil
+                }
+            }
+            sqlite3_finalize(update)
+            AppLog.write("Prune: repaired \(sizeRepairs.count) stale Size field(s) in kept row(s): "
+                + repairedSizes.joined(separator: ", "))
+        }
+
         guard sqlite3_exec(db,
                            "CREATE TEMP TABLE IF NOT EXISTS _keep (fileID TEXT)",
                            nil, nil, nil) == SQLITE_OK else {
@@ -393,9 +443,6 @@ struct ManifestStore {
             AppLog.write("Prune Manifest.db: could not prepare the keep insert — skipped")
             return nil
         }
-        // Prepared ONCE, outside the loop: the original re-prepared the statement
-        // for every kept row, which is a full compile of the INSERT per file on a
-        // filtered whole-device backup (tens of thousands of rows).
         for fid in keepIDs {
             sqlite3_reset(insert)
             sqlite3_clear_bindings(insert)
@@ -423,7 +470,7 @@ struct ManifestStore {
             .map { "\($0.key)×\($0.value)" }
             .joined(separator: " ")
         let report = PruneReport(rows: rowCount, kept: keepIDs.count,
-                                 missingPayloads: payloadLess,
+                                 missingPayloads: 0,
                                  orphansRemoved: orphansRemoved,
                                  keptFlags: histogram.isEmpty ? "(none)" : histogram)
         AppLog.write(report.logLine)
@@ -477,6 +524,8 @@ struct ManifestStore {
         var firstMissing: String?
         var firstBlobless: String?
         var firstUnreadable: String?
+        var sizeMismatches = 0
+        var firstSizeMismatch: String?
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let cID = sqlite3_column_text(stmt, 0) else { continue }
             let fileID = String(cString: cID)
@@ -488,12 +537,13 @@ struct ManifestStore {
             }
             let count = sqlite3_column_bytes(stmt, 3)
             guard count > 0, let raw = sqlite3_column_blob(stmt, 3) else { continue }
+            let blob = Data(bytes: raw, count: Int(count))
             // Fourth thing the device reads a "type" out of, and the one that
             // actually bit us: a `Mode` that is an object reference rather than
             // an inline number makes `decodeIntegerForKey:` raise on the device,
             // which answers "Invalid file type: 00".  Checked here so the log
             // names it instead of leaving a 205 to be interpreted.
-            if mbFileBlobMode(Data(bytes: raw, count: Int(count))) == nil {
+            if mbFileBlobMode(blob) == nil {
                 unreadableModes += 1
                 if firstUnreadable == nil { firstUnreadable = fileID }
             }
@@ -506,23 +556,27 @@ struct ManifestStore {
                 continue
             }
             fileRows += 1
-            if !FileManager.default.fileExists(atPath: payloadURL(forFileID: fileID).path) {
+            let payloadURL = payloadURL(forFileID: fileID)
+            let actualSize = (try? FileManager.default.attributesOfItem(atPath: payloadURL.path)[.size] as? NSNumber)?.intValue
+            if actualSize == nil {
                 missingPayloads += 1
                 if firstMissing == nil { firstMissing = fileID }
+            } else if let declared = ManifestStore.declaredSize(fromBlob: blob), declared != actualSize {
+                sizeMismatches += 1
+                if firstSizeMismatch == nil { firstSizeMismatch = "\(fileID) (declared \(declared), actual \(actualSize ?? -1))" }
             }
         }
 
-        // Both halves are reported: a row with a payload but no blob is just as
-        // unusable to the device as the reverse, and until now only the payload
-        // half was ever counted.
-        let verdict = (missingPayloads == 0 && bloblessRows == 0 && unreadableModes == 0)
+        let verdict = (missingPayloads == 0 && sizeMismatches == 0 && bloblessRows == 0 && unreadableModes == 0)
             ? "consistent"
             : "INCONSISTENT — the device cannot restore these rows"
         var line = "pre-restore audit: \(fileRows) file row(s), \(dirRows) directory row(s), "
             + "\(symlinkRows) symlink row(s), \(missingPayloads) missing their payload, "
+            + "\(sizeMismatches) with size mismatch, "
             + "\(bloblessRows) with an empty file blob, \(unreadableModes) with an unreadable Mode "
             + "— \(verdict)"
         if let firstMissing { line += " (first payload-less: \(firstMissing))" }
+        if let firstSizeMismatch { line += " (first size mismatch: \(firstSizeMismatch))" }
         if let firstBlobless { line += " (first blob-less: \(firstBlobless))" }
         if let firstUnreadable { line += " (first unreadable Mode: \(firstUnreadable))" }
         return line

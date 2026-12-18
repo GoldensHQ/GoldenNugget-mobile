@@ -44,11 +44,19 @@ enum TweakFileLocation: String, CaseIterable, Sendable {
     case swiftui = "/var/Managed Preferences/mobile/com.apple.SwiftUI.plist"
     case disabledDaemons = "/var/db/com.apple.xpc.launchd/disabled.plist"
     case screentime = "/var/mobile/Library/Preferences/com.apple.ScreenTimeAgent.plist"
+    case userActivityPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.coreservices.useractivityd.plist"
+    case mobileSMSPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.MobileSMS.plist"
+    case mobilePhonePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.mobilephone.plist"
+    case safariPreferencesAppDomain = "AppDomain-com.apple.mobilesafari/Library/Preferences/com.apple.mobilesafari.plist"
+    case madridPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.madrid.plist"
+    case sharingPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.Sharing.plist"
     case chronodPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.chronod.plist"
     case prototypeToolsPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.PrototypeTools.plist"
     case uikitPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.UIKit.plist"
+    case uikitInternalPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.UIKit.InternalPreferences.plist"
     case carrierBundleOverlay = "/var/mobile/Library/Carrier Bundles/Overlay"
     case keyboardPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.keyboard.preferences.plist"
+    case keyboardSettingsHomeDomain = "/var/mobile/Library/Preferences/com.apple.keyboard.plist"
     case keyboardContinuousPath = "/var/mobile/Library/Preferences/com.apple.keyboard.ContinuousPath.plist"
     case locationPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.locationd.plist"
     case swiftuiPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.SwiftUI.plist"
@@ -68,6 +76,18 @@ enum TweakFileLocation: String, CaseIterable, Sendable {
     case itunesstoredPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.itunesstored.plist"
     case coreSpotlightUIPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.corespotlightui.plist"
     case backgroundSystemTaskPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.bg.system.task.plist"
+    case dasdAppResumePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.dasd.appResume.plist"
+    case spotlightKnowledgePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.spotlightknowledged.pipeline.plist"
+    case itunesclouddPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.itunescloudd.plist"
+    case duetActivitySchedulerPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.duetactivityscheduler.plist"
+    case dasdActivityDurationTrackerPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.dasd.activityDurationTracker.plist"
+    case powerlogPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.powerlog.plist"
+    case photoanalysisdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.photoanalysisd.plist"
+    case activityawardsdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.activityawardsd.plist"
+    case analyticsdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.analyticsd.plist"
+    case osanalyticsPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.osanalytics.plist"
+    case duetExpertdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.duetexpertd.plist"
+    case coreduetdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.coreduetd.plist"
     case none = ""
 }
 
@@ -102,7 +122,7 @@ enum TweakKind: Sendable {
 /// one plist, and GoldenNugget iterates `tweaks` in this same order, so a
 /// later key wins exactly as it does upstream.  Do not sort this array.
 enum TweakCatalog {
-    static let all: [TweakSpec] = registry0 + registry1 + registry2 + registry3 + registry4 + registry5 + registry6 + registry7 + registry8 + registry9
+    static let all: [TweakSpec] = registry0 + registry1 + registry2 + registry3 + registry4 + registry5 + registry6 + registry7 + registry8
 
     /// The daemon groups, appended after the registry rows.  They are not in
     /// `registry.py` upstream -- `gen-daemons-from-goldennugget.py` emits them

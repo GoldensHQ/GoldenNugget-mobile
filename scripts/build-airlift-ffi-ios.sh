@@ -5,7 +5,7 @@
 #   Vendor/AirliftFFI/rust-core/target/aarch64-apple-ios/release/libairlift_ffi.a
 #       the artifact
 #   Vendor/AirliftFFI.xcframework/ios-arm64/libairlift_ffi.a
-#       what the app links (the de-duplicated copy, via scripts/dedupe-airlift-archive.py)
+#       what the app links
 #
 # Why this script exists rather than a `cargo build` in your terminal:
 #
@@ -24,15 +24,14 @@
 #     drift to different iOS versions. The deployment target is read from
 #     Package.swift rather than hardcoded, for the same reason.
 #
-#   * The archive must be de-duplicated against `libidevice_ffi.a` before the app
-#     will link, and the de-duplication has to be re-run on every rebuild —
-#     1680 symbols are defined by both archives and ld will not take them.
-#     `--install` does both steps; building alone leaves the working copy stale,
-#     which is the quiet way to ship a fix that never made it into the app.
+#   * Rust IDevice is no longer linked, so the archive is installed as built;
+#     there is no second Rust archive to de-duplicate against.
+#     `--install` swaps it into Vendor; building alone leaves the working copy
+#     stale, which is the quiet way to ship a fix that never made it into the app.
 #
 # Usage:
 #   scripts/build-airlift-ffi-ios.sh            # build only; print where the .a is
-#   scripts/build-airlift-ffi-ios.sh --install  # build, swap into Vendor, de-duplicate
+#   scripts/build-airlift-ffi-ios.sh --install  # build and swap into Vendor
 #   scripts/build-airlift-ffi-ios.sh --check    # verify the installed copy is the current build
 
 set -euo pipefail
@@ -121,11 +120,11 @@ BUILT="$(artifact)"
 echo "==> built $BUILT ($(du -h "$BUILT" | cut -f1))"
 
 # ---------------------------------------------------------------------------
-# 3. Install + de-duplicate
+# 3. Install
 # ---------------------------------------------------------------------------
 
 if [[ $INSTALL -eq 0 ]]; then
-  echo "==> not installed; pass --install to swap it into Vendor/ and de-duplicate"
+  echo "==> not installed; pass --install to swap it into Vendor/"
   exit 0
 fi
 
@@ -139,7 +138,5 @@ cp "$BUILT" "$XCF/libairlift_ffi.a.pristine"
 cp "$BUILT" "$XCF/libairlift_ffi.a"
 echo "==> previous working copy backed up to $BACKUP"
 
-python3 "$REPO/scripts/dedupe-airlift-archive.py"
-
 echo "==> installed: $XCF/libairlift_ffi.a ($(du -h "$XCF/libairlift_ffi.a" | cut -f1))"
-echo "==> run scripts/check-linked-symbols.py, then xtool dev"
+echo "==> then xtool dev"

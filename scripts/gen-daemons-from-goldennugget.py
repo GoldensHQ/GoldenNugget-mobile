@@ -70,17 +70,21 @@ def swift_string(value: str) -> str:
 def load_reference(root: Path):
     global MAIN, ANALYTICS, RISKY, RECOMMENDED, SECTIONS, INFORMATION
     # Read literal row data without importing Qt or constructing the desktop UI.
-    # Three tables: two 2-tuples (`title, daemon`) for the main Disable and
-    # Analytics rows, one 3-tuple (`title, daemon, information`) for the Risky
-    # rows the reference shows with a warning line. Titles arrive either as
-    # `QCoreApplication.translate(...)` calls or plain `self.tr`-able strings.
-    tree = ast.parse((root / "src/gui/ios/daemons.py").read_text())
-    tables = []
+    # The new desktop keeps everything in `src/gui/ios/daemons_qml.py`:
+    # one `_daemon_entries()` method whose `entries = [...]` list and
+    # `entries.extend([...])` block hold 3-tuples, plus a dynamic loop over
+    # `ADDITIONAL_DAEMONS`. Titles may be `QCoreApplication.translate(...)`,
+    # `self.tr(...)` or plain strings.
+    tree = ast.parse((root / "src/gui/ios/daemons_qml.py").read_text())
+    func = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "_daemon_entries":
+            func = node
+            break
+    if func is None:
+        raise ValueError("Could not find _daemon_entries in daemons_qml.py")
 
     def parsed_title(node) -> str | None:
-        # Rows bind either `QCoreApplication.translate("Nugget", 'Title')`
-        # (or `self.tr('Title')`): the string payload is the last positional
-        # string constant, never the translate context.
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return node.value
         if isinstance(node, ast.Call):
@@ -93,41 +97,76 @@ def load_reference(root: Path):
                 return candidates[-1]
         return None
 
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.For) or not isinstance(node.iter, (ast.List, ast.Tuple)):
-            continue
-        rows: list[tuple[str, str, str | None]] = []
-        for item in node.iter.elts:
-            if not isinstance(item, ast.Tuple) or len(item.elts) not in (2, 3):
-                break
-            title, daemon, *rest = item.elts
-            if not (parsed_title(title) is not None
-                    and isinstance(daemon, ast.Attribute) and isinstance(daemon.value, ast.Name)
-                    and daemon.value.id == "Daemon"):
-                break
-            information = (rest[0].value if rest and isinstance(rest[0], ast.Constant)
-                           and isinstance(rest[0].value, str) else None)
-            rows.append((daemon.attr, parsed_title(title), information))
-        else:
-            if rows:
-                tables.append((node.lineno, rows))
-    tables.sort()
-    if len(tables) != 3:
-        raise ValueError("Expected three desktop daemon switch tables; update the generator")
-    MAIN, ANALYTICS, RISKY = (table[1] for table in tables)
-    SECTIONS = {"main": MAIN, "analytics": ANALYTICS}
-    INFORMATION = {name: info for name, _, info in RISKY if info}
+    def parse_tuple(item):
+        if not (isinstance(item, ast.Tuple) and len(item.elts) == 3):
+            return None
+        title_node, daemon_node, info_node = item.elts
+        title = parsed_title(title_node)
+        if title is None:
+            return None
+        if not (isinstance(daemon_node, ast.Attribute)
+                and isinstance(daemon_node.value, ast.Name)
+                and daemon_node.value.id == "Daemon"):
+            return None
+        information = parsed_title(info_node)
+        if information == "":
+            information = None
+        return (daemon_node.attr, title, information)
+
+    all_rows: list[tuple[str, str, str | None]] = []
+    for stmt in func.body:
+        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "entries" for t in stmt.targets):
+            if isinstance(stmt.value, (ast.List, ast.Tuple)):
+                for item in stmt.value.elts:
+                    row = parse_tuple(item)
+                    if row is not None:
+                        all_rows.append(row)
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            call = stmt.value
+            if (isinstance(call.func, ast.Attribute) and call.func.attr == "extend"
+                    and call.args and isinstance(call.args[0], (ast.List, ast.Tuple))):
+                for item in call.args[0].elts:
+                    row = parse_tuple(item)
+                    if row is not None:
+                        all_rows.append(row)
+
     sys.path.insert(0, str(root))
     from src.tweaks.daemons_tweak import (  # noqa: E402
+        ADDITIONAL_DAEMONS,
         DANGEROUS_KEYS,
         INTERFACE_DAEMONS,
         INTERFACE_KEYS,
         Daemon,
         RECOMMENDED_ANALYTICS,
     )
+    from src.tweaks.additional_daemon_controls import ADDITIONAL_DAEMON_CONTROLS  # noqa: E402
+    from src.gui.ios.daemons_qml import ANALYTICS_DAEMONS  # noqa: E402
+
+    analytics_names = {d.name for d in ANALYTICS_DAEMONS}
+    risky_names = {"thermalmonitord", "ATWAKEUP"}
+
+    MAIN = []
+    ANALYTICS = []
+    RISKY = []
+    for name, title, information in all_rows:
+        if name in analytics_names:
+            ANALYTICS.append((name, title, information))
+        elif name in risky_names:
+            RISKY.append((name, title, information))
+        else:
+            MAIN.append((name, title, information))
+
+    # Additional opt-in preference controls (desktop 10.0). They are dynamic in
+    # the desktop UI, so append them here from the control table.
+    for daemon in ADDITIONAL_DAEMONS:
+        title, description = ADDITIONAL_DAEMON_CONTROLS[daemon.name]
+        info = description if description else None
+        MAIN.append((daemon.name, title, info))
+
+    SECTIONS = {"main": MAIN, "analytics": ANALYTICS}
+    INFORMATION = {name: info for name, _, info in (RISKY + MAIN + ANALYTICS) if info}
     RECOMMENDED = [daemon.name for daemon in RECOMMENDED_ANALYTICS]
     return Daemon, INTERFACE_DAEMONS, INTERFACE_KEYS, DANGEROUS_KEYS
-
 
 def emit(Daemon, INTERFACE_DAEMONS, INTERFACE_KEYS, DANGEROUS_KEYS) -> list[str]:
     out: list[str] = []

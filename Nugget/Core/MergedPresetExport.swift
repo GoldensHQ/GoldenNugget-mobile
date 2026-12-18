@@ -52,6 +52,15 @@ enum MergedPresetExport {
         try text.write(to: destination, atomically: true, encoding: .utf8)
     }
 
+    /// Atomically write a raw v3 preset (YAML) for the share sheet.
+    static func writeV3(_ data: Data, to destination: URL, writerVersion: String? = nil) throws {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CommunityError("Invalid preset.")
+        }
+        let text = v3Document(root, writerVersion: writerVersion)
+        try text.write(to: destination, atomically: true, encoding: .utf8)
+    }
+
     static func dumps(_ data: [String: Any], writerVersion: String? = nil) -> String {
         let writer = appVersion(data, writerVersion: writerVersion)
         let header = buildHeader(data, includes: "\(currentVersion),\(legacyVersion)", writerVersion: writer)

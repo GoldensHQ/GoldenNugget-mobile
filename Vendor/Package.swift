@@ -71,7 +71,7 @@ let package = Package(
             dependencies: [
                 .product(name: "MinimuxerCommon", package: "MinimuxerCommon"),
                 .product(name: "DeviceGatewayAPI", package: "MinimuxerGateway"),
-                .product(name: "IdeviceGateway", package: "MinimuxerGateway"),
+                .product(name: "SimpleIDeviceGateway", package: "MinimuxerGateway"),
                 "EMProxy",
                 "ZIPFoundation"
             ],

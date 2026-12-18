@@ -57,6 +57,49 @@ enum StatusBarMechanism: Equatable {
     }
 }
 
+/// How the status-bar page delivers its overrides.
+///
+/// Mirrors `PosterBoardApplyMode`: the page can either leave delivery to the
+/// home page's protective-backup Apply, or write the one status-bar file
+/// directly through Hotd0g with its own button. The second path needs no
+/// tunnel, no pairing record and no backup, and it resprings instead of
+/// rebooting.
+enum StatusBarApplyMode: String, CaseIterable, Identifiable, Hashable {
+    case backup
+    case hotd0g
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .backup: return String(localized: "Protective backup")
+        case .hotd0g: return String(localized: "Hotd0g (direct write)")
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .backup:
+            return "Carries the status-bar override through the protective backup. "
+                + "Needs the LocalDevVPN tunnel and a pairing record, and ends in a reboot."
+        case .hotd0g:
+            return "Writes the status-bar override file straight into /var/mobile/Library/SpringBoard through Hotd0g — no backup, no tunnel and no pairing record, and a respring instead of a reboot."
+        }
+    }
+}
+
+enum StatusBarApplyModeSettings {
+    static let key = "StatusBarApplyMode"
+
+    static var current: StatusBarApplyMode {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: key) else { return .backup }
+            return StatusBarApplyMode(rawValue: raw) ?? .backup
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+    }
+}
+
 /// The status-bar page's live state, and the one place a payload is produced.
 ///
 /// Owns the overrides and hands them to `StatusBarMechanism` for delivery; the
@@ -112,6 +155,7 @@ struct StatusBarSelection {
         enabled = stored.enabled
         overrides = StatusBarOverrides()
         overrides.sillyMode = stored.sillyMode
+        overrides.ringerSilenceHidden = stored.ringerSilenceHidden
         for (referenceName, field) in stored.fields {
             overrides.set(field: field, for: referenceName)
         }
@@ -136,6 +180,7 @@ struct StatusBarSelection {
         return StatusBarStoredSelection(
             enabled: enabled,
             sillyMode: overrides.sillyMode,
+            ringerSilenceHidden: overrides.ringerSilenceHidden,
             rawSignalShown: overrides.rawSignalShown,
             rawWifiSignalShown: overrides.rawWifiSignalShown,
             fields: overrides.storedFields(),
@@ -234,6 +279,7 @@ struct StatusBarStoredSelection: Codable, Equatable {
     /// port adding a control to the page.
     var enabled = false
     var sillyMode = false
+    var ringerSilenceHidden = false
     var rawSignalShown = false
     var rawWifiSignalShown = false
     var fields: [String: StatusBarOverrides.Field] = [:]

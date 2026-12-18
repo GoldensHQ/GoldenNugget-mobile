@@ -1,8 +1,8 @@
 import Foundation
 import Minimuxer
 import DeviceGatewayAPI
-import IdeviceGateway
-import IDevice
+import SimpleIDeviceGateway
+import SimpleIDeviceGateway
 
 /// Optional AFC-backed media transfer, moving the bulk photo/video trees out
 /// of `/var/mobile/Media` and into this app's own container.
@@ -418,7 +418,7 @@ enum AfcMediaBackup {
     /// Depth-first listing, `afcList` per directory, symlinks reported rather
     /// than followed. A directory that cannot be listed throws: silently
     /// skipping it would drop photos without a trace.
-    private static func walk(_ gateway: IdeviceGateway, path: String) async throws -> [AfcFsEntry] {
+    private static func walk(_ gateway: SimpleIDeviceGateway, path: String) async throws -> [AfcFsEntry] {
         var out: [AfcFsEntry] = []
         for entry in try await gateway.afcList(path: path) {
             if entry.linkTarget != nil { continue }
@@ -431,8 +431,8 @@ enum AfcMediaBackup {
         return out
     }
 
-    private static func gateway() async throws -> IdeviceGateway {
-        guard let gateway = Minimuxer.shared().ideviceGateway else {
+    private static func gateway() async throws -> SimpleIDeviceGateway {
+        guard let gateway = Minimuxer.shared().simpleIDeviceGateway else {
             throw GoldenNuggetError("AFC media: no idevice gateway — is the tunnel up?")
         }
         return gateway
