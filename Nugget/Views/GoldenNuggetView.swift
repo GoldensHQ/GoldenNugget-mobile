@@ -63,6 +63,18 @@ struct GoldenNuggetView: View {
     @State private var showRebootNotice = false
     @State private var showApplySuccessDiscord = false
     @State private var applyCrashReport: String?
+
+    private var alertTitle: String {
+        if errorText != nil { return "Error" }
+        if showApplySuccessDiscord { return "Apply succeeded" }
+        if showRebootNotice { return "Applied" }
+        return ""
+    }
+
+    private var showAlertBinding: Binding<Bool> {
+        Binding(get: { errorText != nil || showRebootNotice || showApplySuccessDiscord },
+                set: { if !$0 { errorText = nil; showRebootNotice = false; showApplySuccessDiscord = false } })
+    }
     // The run log is not page state any more: `RunLog` owns it and `RunLogCard`
     // is the only observer, so a logged line no longer re-evaluates this
     // page's `body` (see `RunLog`'s note — that is where the per-line disk
@@ -289,25 +301,33 @@ struct GoldenNuggetView: View {
         .onChange(of: wirelessPair.generatedRecordPath) { _, path in
             adoptGeneratedPairingFile(at: path)
         }
-        .alert("Error", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(errorText ?? "?")
-        }
-        .alert("Applied", isPresented: $showRebootNotice) {
-            Button("OK") {}
-        } message: {
-            Text("Reboot the target device so the injected preferences take effect.")
-        }
-        .alert("Apply succeeded", isPresented: $showApplySuccessDiscord) {
-            Button("Join Discord") {
-                if let url = URL(string: "https://discord.gg/Rm6r4zeE3y") { openURL(url) }
+        .alert(alertTitle, isPresented: showAlertBinding) {
+            if errorText != nil {
+                Button("OK") { errorText = nil }
+            } else if showApplySuccessDiscord {
+                Button("Join Discord") {
+                    if let url = URL(string: "https://discord.gg/Rm6r4zeE3y") { openURL(url) }
+                    if ApplyMethodSettings.current == .hotd0g { _ = NeoSpring.trigger() }
+                }
+                Button("Later", role: .cancel) {
+                    showApplySuccessDiscord = false
+                    if ApplyMethodSettings.current == .hotd0g { _ = NeoSpring.trigger() }
+                }
+            } else if showRebootNotice {
+                Button("OK") { showRebootNotice = false }
             }
-            Button("Later", role: .cancel) {}
         } message: {
-            Text(ApplyMethodSettings.current == .hotd0g
-                 ? "Apply finished successfully. The device is respringing. Join the project Discord for support and updates."
-                 : "Apply finished successfully. Reboot the target device so the injected preferences take effect. Join the project Discord for support and updates.")
+            if let errorText {
+                Text(errorText)
+            } else if showApplySuccessDiscord {
+                Text(ApplyMethodSettings.current == .hotd0g
+                     ? "Apply finished successfully. The device is respringing. Join the project Discord for support and updates."
+                     : "Apply finished successfully. Reboot the target device so the injected preferences take effect. Join the project Discord for support and updates.")
+            } else if showRebootNotice {
+                Text("Reboot the target device so the injected preferences take effect.")
+            } else {
+                Text("")
+            }
         }
         .sheet(isPresented: Binding(get: { applyCrashReport != nil }, set: { if !$0 { applyCrashReport = nil } })) {
             if let report = applyCrashReport {
@@ -1254,6 +1274,14 @@ struct GoldenNuggetView: View {
                 text = hotd0g ? "Applied. Respringing…" : "Applied. Reboot the device."
                 tone = .success
                 succeeded = true
+                if hotd0g {
+                    // Give the completion alert time to appear before the black
+                    // respring screen covers the app.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        _ = NeoSpring.trigger()
+                    }
+                }
             } catch let failure as TransportFailure where failure.isCancellation {
                 // Stopping on purpose is not a failure — say so, and do not let it
                 // read like the device did something wrong. The engine has already

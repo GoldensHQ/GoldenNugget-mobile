@@ -546,12 +546,6 @@ class GoldenNuggetEngine {
                     + (failedNames.isEmpty ? "." : " (\(hotd0gShortList(failedNames))).")
                     + " A full protective backup is required for these tweaks.")
             }
-            let resprung = await MainActor.run { NeoSpring.trigger() }
-            if resprung {
-                log("Respring triggered.")
-            } else {
-                log("Reboot/respring the device so the changes take effect.")
-            }
             if skippedCount > 0 || !failedNames.isEmpty {
                 var parts = ["Hotd0g wrote \(written)/\(payloads.count) file(s)"]
                 if skippedCount > 0 {
@@ -565,6 +559,7 @@ class GoldenNuggetEngine {
                     + ". A full protective backup is required for the files Hotd0g cannot write.")
             }
             log("Apply succeeded: \(written) payload(s) written via Hotd0g.")
+            log("Respring required; the app will respring shortly.")
             return
         }
 
