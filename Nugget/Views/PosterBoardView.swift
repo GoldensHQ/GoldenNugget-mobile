@@ -14,16 +14,9 @@ import UniformTypeIdentifiers
 /// everything the other two tabs do, including the video method the reset
 /// dialog exists to recover from.
 ///
-/// Three things this page says that the reference does not, all of them because
+/// Two things this page says that the reference does not, all of them because
 /// this port has to be honest about what has run on a device:
 ///
-///   * **The database card.** A wallpaper is a descriptor directory *plus* three
-///     rows in the store's own sqlite, and the database cannot be synthesised —
-///     it has to be fetched from the device.  The card says when that happened
-///     last, and the fetch is also the first stage of an apply that needs one.
-///     It is hidden on the deprecated direct Hotd0g mode, which has no such
-///     stage: that mode writes the descriptors into the container and never
-///     touches the rows.
 ///   * **The unsafe-container warning** is shown on the pack row rather than in
 ///     a modal that appears on import: it is a property of the pack, and it stays
 ///     true for as long as the pack is listed.
@@ -44,7 +37,6 @@ struct PosterBoardView: View {
 
     @ObservedObject private var device = DeviceIdentityMonitor.shared
     private var identity: DeviceIdentity { device.current }
-    @State private var databaseSummary = "not checked yet"
     @State private var pickError: String?
     /// Only the database fetch runs from this page — the apply is the home page's.
     @State private var status: String?
@@ -71,11 +63,6 @@ struct PosterBoardView: View {
         List {
             deviceSection
             applyModeSection
-            // Direct Hotd0g writes descriptors into the container and never looks
-            // at the store's sqlite, so on that mode the whole card is about a
-            // stage the run will not perform. Leaving it up would be offering a
-            // fetch that the apply below ignores.
-            if applyMode != .hotd0g { databaseSection }
             packsSection
             videoSection
             resetSection
@@ -94,8 +81,8 @@ struct PosterBoardView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("PosterBoard")
         .navigationBarTitleDisplayMode(.inline)
-        // Loading the pack list and the database state is a directory walk and a
-        // file stat, so it happens here and not in `body`. `loadFromDisk` is idempotent
+        // Loading the pack list is a directory walk, so it happens here and not
+        // in `body`. `loadFromDisk` is idempotent
         // and does not touch the options: `RootView` already ran it at launch, and this
         // pass is what picks up a pack imported from somewhere else meanwhile.
         .task {
@@ -105,7 +92,6 @@ struct PosterBoardView: View {
             await device.refresh()
             selection.loadFromDisk()
             applyMode = PosterBoardApplyModeSettings.resolved()
-            refreshDatabaseSummary()
         }
         .onChange(of: identity) { _, _ in
             applyMode = PosterBoardApplyModeSettings.resolved()
@@ -184,41 +170,10 @@ struct PosterBoardView: View {
             if applyMode.isDeprecated {
                 NativeSafetyNote(String(localized: "Direct Hotd0g PosterBoard injection is deprecated. It still works, but Protective backup is the supported path; use it for new applies."))
             }
-            if applyMode == .hotd0g {
-                NativeNote("The store database is not part of this mode, so its card is hidden: the injection writes the descriptors straight into the container and the rows are not touched. Automatic refresh is ignored too.")
-            }
             if !selection.resetModes.isEmpty, !applyMode.supportsReset {
                 NativeSafetyNote("The reset you have selected cannot be done through direct Hotd0g. Switch back to Protective backup to keep it.")
             }
         }
-    }
-
-    private var databaseSection: some View {
-        Section("Store database") {
-            Toggle("Automatic refresh", isOn: $selection.autoRefresh)
-            Button {
-                fetchDatabase()
-            } label: {
-                HStack {
-                    Label("Fetch database from device", systemImage: "arrow.down.circle")
-                    Spacer()
-                    if running { ProgressView().controlSize(.small) }
-                }
-            }
-            .disabled(running)
-            NativeNote(databaseNote)
-        }
-    }
-
-    private var databaseNote: String {
-        var lines = [
-            String(localized: "Fetched database: \(databaseSummary)"),
-            String(localized: "A wallpaper exists in two places at once — its descriptor files, and three rows in the store's own sqlite. The rows carry the device's provider registrations and the metadata the picker sorts by, so they cannot be invented: the apply fetches the store from the device first and adds rows to a copy of it."),
-        ]
-        if selection.autoRefresh {
-            lines.append(String(localized: "Automatic refresh is on (upstream's default): each apply also writes PBF_RESET_FILE_PROTECTIONS, which is what makes PosterBoard re-read the store at boot. Turn it off to leave the device's preferences alone."))
-        }
-        return lines.joined(separator: "\n\n")
     }
 
     // MARK: - Packs
@@ -503,18 +458,13 @@ struct PosterBoardView: View {
             if applyMode == .hotd0g {
                 // The home page's Apply is still a backup-mode run even when this
                 // page is set to direct Hotd0g: it delivers the tweaks, and the
-                // wallpapers ride that same backup. Saying "fetches the database
-                // first" here would be true of that run, but the database card
-                // above is hidden, so it would read as a reference to nothing.
+                // wallpapers ride that same backup.
                 NativeNote("The **Apply** button on the home page delivers the tweaks, and the wallpapers you picked go with them in one protective backup — it is a backup-mode run regardless of this page's setting. To apply the packs alone, with no backup, use **Apply via Hotd0g** above.")
             } else if selection.isActive {
                 Text("Ready: \(selection.describe)").foregroundStyle(.tint)
                 NativeNote("Delivered by the **Apply** button on the home page, together with the tweaks. It fetches the store's database from the device first, so that run takes one extra exchange. Reboot the device afterwards — the store is read at boot.")
             } else {
                 NativeNote("Nothing selected yet. Whatever is picked here is delivered by the **Apply** button on the home page, together with the tweaks — one backup, one restore.")
-            }
-            if applyMode != .hotd0g {
-                NativeNote("The database itself can be fetched on its own, from the card above — it is the one stage that can fail on its own terms (the device decides whether it will upload the container), so being able to run it, watch it and retry is worth its own button.")
             }
         }
     }
@@ -528,30 +478,6 @@ struct PosterBoardView: View {
     }
 
     // MARK: - Behaviour
-
-    private func refreshDatabaseSummary() {
-        // The cache is keyed by UDID (upstream does the same), but the page has
-        // no UDID outside a run — so it shows the newest database in the
-        // directory rather than asking the device to render a label. There is
-        // one device behind this app at a time.
-        let directory = URL.documents.appendingPathComponent("PosterBoard", conformingTo: .data)
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        let candidates = names.filter { $0.hasSuffix(".sqlite3") }.sorted()
-        guard let name = candidates.last else {
-            databaseSummary = "none yet — an apply that adds a wallpaper fetches one"
-            return
-        }
-        let url = directory.appendingPathComponent(name)
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        guard let size = attributes?[.size] as? Int64,
-              let date = attributes?[.modificationDate] as? Date else {
-            databaseSummary = name
-            return
-        }
-        let when = DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
-        databaseSummary = "\(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)), "
-            + "fetched \(when)"
-    }
 
     private func importPack(_ result: Result<URL, Error>) {
         switch result {
@@ -602,40 +528,9 @@ struct PosterBoardView: View {
         }
     }
 
-    private func fetchDatabase() {
-        guard !running else { return }
-        running = true
-        runStarted = Date()
-        RunLog.shared.clear()
-        status = "Fetching the PosterBoard database…"
-        statusTone = .accent
-        Task {
-            var text = ""
-            var tone: GoldenTone = .primary
-            do {
-                try await GoldenNuggetEngine.shared.fetchPosterBoardDatabase()
-                text = "Database fetched."
-                tone = .success
-            } catch let failure as TransportFailure where failure.isCancellation {
-                text = "⏹ stopped by the user (\(failure.label))"
-                tone = .warning
-            } catch {
-                text = "❌ \(error.localizedDescription)"
-                tone = .error
-            }
-            await MainActor.run {
-                running = false
-                runStarted = nil
-                status = text
-                statusTone = tone
-                refreshDatabaseSummary()
-            }
-        }
-    }
-
     /// Run the direct Hotd0g injection for the packs selected on this page.
     ///
-    /// Shaped like `fetchDatabase` on purpose: the page already owns a run slot,
+    /// The page already owns a run slot,
     /// a run log and a status line, and a second apply path that kept its own
     /// would mean the user watching one of them not move.
     private func applyViaHotd0g() {
