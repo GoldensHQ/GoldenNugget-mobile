@@ -1,6 +1,8 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 import UIKit
+import UserNotifications
 import Minimuxer
 import DeviceGatewayAPI
 
@@ -81,26 +83,49 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     private var generation = 0
 
     /// Keeps the process alive while the user leaves the app for Settings →
-    /// Privacy & Security → Developer Mode to tap the pairable host.  The
-    /// device-initiated handshake cannot start while the process is suspended,
-    /// and the app is suspended a few seconds after it goes to the background
-    /// unless it holds one of these.  UIKit grants roughly 30 seconds.
+    /// Privacy & Security → Developer Mode to tap the pairable host and type
+    /// the code.  A suspended app accepts no connection and shows no code, so
+    /// the run owns three things until it ends:
+    ///   1. a self-renewing UIKit background task (roughly 30 seconds at a time),
+    ///   2. silent looping audio with the `audio` background mode, which keeps
+    ///      the app running behind Settings for as long as the run lasts,
+    ///   3. a local notification with the PIN, so the code is visible over
+    ///      Settings the moment the device sends M1.
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var audioPlayer: AVAudioPlayer?
+
+    /// Notification request identifier for the PIN currently on screen.
+    private static let pinNotificationID = "GoldenNugget.WirelessPairing.pin"
 
     private override init() {}
 
-    // MARK: - Background task
+    // MARK: - Keepalive
+
+    private func beginKeepAlive() {
+        startSilentAudio()
+        beginBackgroundTask()
+    }
+
+    private func endKeepAlive() {
+        endBackgroundTask()
+        stopSilentAudio()
+    }
 
     private func beginBackgroundTask() {
-        endBackgroundTask()
+        guard backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "GoldenNugget.WirelessPairing") { [weak self] in
             Task { @MainActor in
-                GoldenNuggetEngine.shared.log("wireless pair: background time expired before the device connected")
-                self?.endBackgroundTask()
+                guard let self, self.phase == .advertising else { return }
+                // UIKit is about to suspend us. Hand the expired task back and
+                // take a fresh one while the run is still active; the silent
+                // audio is what covers the time after UIKit stops granting it.
+                GoldenNuggetEngine.shared.log("wireless pair: UIKit background time expired — renewing while pairing is active")
+                self.endBackgroundTask()
+                self.beginBackgroundTask()
             }
         }
         if backgroundTask == .invalid {
-            GoldenNuggetEngine.shared.log("wireless pair: could not start a background task — the device can only pair while the app is on screen")
+            GoldenNuggetEngine.shared.log("wireless pair: could not start a background task — the audio keepalive must cover the background")
         } else {
             GoldenNuggetEngine.shared.log("wireless pair: holding background task \(backgroundTask.rawValue) so the device can pair while Settings is open")
         }
@@ -110,6 +135,102 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
         guard backgroundTask != .invalid else { return }
         UIApplication.shared.endBackgroundTask(backgroundTask)
         backgroundTask = .invalid
+    }
+
+    // MARK: - Silent audio keepalive
+
+    /// Plays a loop of silence with the `audio` background mode.  Without it
+    /// iOS suspends the app a few seconds after Settings opens, and the device
+    /// sees its connection closed ("Connection was invalidated").
+    private func startSilentAudio() {
+        guard audioPlayer == nil else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+            let player = try AVAudioPlayer(data: Self.silentAudioWAV())
+            player.numberOfLoops = -1
+            player.volume = 0
+            player.prepareToPlay()
+            guard player.play() else {
+                GoldenNuggetEngine.shared.log("wireless pair: silent audio did not start")
+                return
+            }
+            audioPlayer = player
+            GoldenNuggetEngine.shared.log("wireless pair: silent audio keepalive started")
+        } catch {
+            GoldenNuggetEngine.shared.log("wireless pair: audio keepalive unavailable — \(error.localizedDescription)")
+        }
+    }
+
+    private func stopSilentAudio() {
+        guard let audioPlayer else { return }
+        audioPlayer.stop()
+        self.audioPlayer = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        GoldenNuggetEngine.shared.log("wireless pair: silent audio keepalive stopped")
+    }
+
+    /// One second of silent 16-bit mono PCM WAV, built in memory so the app
+    /// ships no audio resource of its own.
+    private static func silentAudioWAV() -> Data {
+        let sampleRate: UInt32 = 8000
+        let channels: UInt16 = 1
+        let bitsPerSample: UInt16 = 16
+        let frames: UInt32 = 800
+        let dataSize = frames * UInt32(channels) * UInt32(bitsPerSample / 8)
+        func le<T: FixedWidthInteger>(_ value: T) -> Data {
+            withUnsafeBytes(of: value.littleEndian) { Data($0) }
+        }
+        var data = Data()
+        data.append(contentsOf: Array("RIFF".utf8))
+        data.append(le(UInt32(36) + dataSize))
+        data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8))
+        data.append(le(UInt32(16)))
+        data.append(le(UInt16(1)))
+        data.append(le(channels))
+        data.append(le(sampleRate))
+        data.append(le(sampleRate * UInt32(channels) * UInt32(bitsPerSample / 8)))
+        data.append(le(UInt16(channels * bitsPerSample / 8)))
+        data.append(le(bitsPerSample))
+        data.append(contentsOf: Array("data".utf8))
+        data.append(le(dataSize))
+        data.append(Data(count: Int(dataSize)))
+        return data
+    }
+
+    // MARK: - PIN notification
+
+    private func requestNotificationPermission() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error {
+                GoldenNuggetEngine.shared.log("wireless pair: notification permission error — \(error.localizedDescription)")
+            } else {
+                GoldenNuggetEngine.shared.log("wireless pair: notification permission \(granted ? "granted" : "denied")")
+            }
+        }
+    }
+
+    private func postPinNotification(_ receivedPin: String) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Pairing code")
+        content.body = String(localized: "Enter \(receivedPin) on the device to finish pairing.")
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: Self.pinNotificationID,
+                                            content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                GoldenNuggetEngine.shared.log("wireless pair: could not post PIN notification — \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func clearPinNotification() {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [Self.pinNotificationID])
+        center.removePendingNotificationRequests(withIdentifiers: [Self.pinNotificationID])
     }
 
     /// Whether an advertisement is in flight.  The page uses this to swap the
@@ -152,7 +273,8 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
 
         GoldenNuggetEngine.shared.log("wireless pair: advertising as \(Self.hostName)/\(MinimuxerConstants.defaultHostModel), "
             + "record → \(AppPaths.pairingFile.lastPathComponent)")
-        beginBackgroundTask()
+        requestNotificationPermission()
+        beginKeepAlive()
 
         // The gateway dispatches the blocking simpleidevice accept call onto
         // GCD, so a Swift task awaits it without parking a cooperative thread.
@@ -218,6 +340,7 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     private func show(pin receivedPin: String, generation runGeneration: Int) {
         guard runGeneration == generation else { return }
         pin = receivedPin
+        postPinNotification(receivedPin)
         GoldenNuggetEngine.shared.log("wireless pair: PIN \(receivedPin) — confirm it in Settings → Developer Mode")
     }
 
@@ -225,7 +348,8 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     private func finish(_ result: Result<PairedDeviceRecord, Swift.Error>, generation runGeneration: Int) {
         guard runGeneration == generation else { return }
         stopAdvertising()
-        endBackgroundTask()
+        endKeepAlive()
+        clearPinNotification()
 
         switch result {
         case .success(let paired):
@@ -258,7 +382,8 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     func cancel() {
         generation += 1
         stopAdvertising()
-        endBackgroundTask()
+        endKeepAlive()
+        clearPinNotification()
         phase = .idle
         serviceName = nil
         port = nil
@@ -271,7 +396,8 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     /// after it has adopted (or rejected) a generated record.
     func reset() {
         stopAdvertising()
-        endBackgroundTask()
+        endKeepAlive()
+        clearPinNotification()
         phase = .idle
         serviceName = nil
         port = nil

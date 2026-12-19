@@ -10576,6 +10576,16 @@
         }
       }
     },
+    "Enter %@ on the device to finish pairing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Enter %@ on the device to finish pairing."
+          }
+        }
+      }
+    },
     "Enter the current backup password. Leave it blank only if encryption is already off.": {
       "localizations": {
         "zh-Hans": {
@@ -19750,6 +19760,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配對與通道"
+          }
+        }
+      }
+    },
+    "Pairing code": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Pairing code"
           }
         }
       }
