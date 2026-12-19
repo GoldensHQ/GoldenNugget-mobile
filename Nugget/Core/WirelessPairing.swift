@@ -26,9 +26,10 @@ import DeviceGatewayAPI
 /// `sid_pairable_host_accept_with_options` API: it binds the listener, reports
 /// the stable service identifier, bound port and **full** TXT records
 /// (`name`, `identifier`, `authTag`, `model`, `flags=1`, `ver=26`, `minVer=17`)
-/// through the ready callback, reuses the host key pair and altIRK across runs,
-/// and writes the paired record on success.  This object publishes that record
-/// with `NetService`, which goes through mDNSResponder and needs no entitlement.
+/// through the ready callback, keeps accepting retries after a failed or stray
+/// connection, and writes the paired record on success.  This object publishes
+/// that record with `NetService`, which goes through mDNSResponder and needs no
+/// entitlement.
 ///
 /// The object owns the two callbacks — the service becoming ready and the PIN —
 /// and the completion, and publishes them for the home page's Connection
@@ -69,11 +70,6 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     /// Mode, where the user taps the pairable host to pair.  Exposed so the
     /// pairing UI can name that exact row instead of repeating the literal.
     static var displayName: String { hostName }
-
-    /// Where the altIRK from the last successful run is kept.  The pairable-host
-    /// API accepts it back so the host keeps the same trusted identity across
-    /// runs; without it every run is a brand-new host to the device.
-    private static let hostAltIRKKey = "com.awesomenull.goldennugget.wirelessPair.hostAltIRK"
 
     /// The Bonjour advertiser.  Held for as long as the run is advertising; the
     /// page only ever talks to this object.
@@ -137,18 +133,16 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
 
         generation += 1
         let runGeneration = generation
-        let savedAltIRK = UserDefaults.standard.string(forKey: Self.hostAltIRKKey)
-            .flatMap(Self.data(fromHex:))
-        // simpleidevice's accept call cannot be cancelled. Give every run its
-        // own file so a superseded run cannot overwrite the trusted record.
+        // Every run uses a fresh host identity (a random identifier and a new
+        // key pair). Reusing an earlier identity makes the device answer with
+        // pair-verify, which a pairable host cannot do, and drop the connection
+        // with "Connection was invalidated". Give every run its own file so a
+        // superseded run cannot overwrite the trusted record.
         let stage = FileManager.default.temporaryDirectory
             .appendingPathComponent("pairing-\(UUID().uuidString)", isDirectory: true)
         let stagedRecord = stage.appendingPathComponent("pairingfile.mobiledevicepairing")
         do {
             try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: AppPaths.pairingFile.path) {
-                try FileManager.default.copyItem(at: AppPaths.pairingFile, to: stagedRecord)
-            }
         } catch {
             try? FileManager.default.removeItem(at: stage)
             phase = .failed(error.localizedDescription)
@@ -169,7 +163,7 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
                     hostName: Self.hostName,
                     hostModel: MinimuxerConstants.defaultHostModel,
                     outPath: outPath,
-                    hostAltIRK: savedAltIRK,
+                    hostAltIRK: nil,
                     onReady: { [weak self] serviceID, readyPort, txt in
                         DispatchQueue.main.async {
                             self?.advertise(serviceID: serviceID, port: readyPort,
@@ -243,9 +237,6 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
                 GoldenNuggetEngine.shared.log("wireless pair: could not save record — \(error.localizedDescription)")
                 return
             }
-            if let hostAltIRK = paired.hostAltIRK, hostAltIRK.count == 16 {
-                UserDefaults.standard.set(Self.hexString(from: hostAltIRK), forKey: Self.hostAltIRKKey)
-            }
             phase = .paired
             generatedRecordPath = AppPaths.pairingFile.path(percentEncoded: false)
             GoldenNuggetEngine.shared.log("wireless pair: completed — \(paired.name) "
@@ -294,25 +285,6 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
             service.stop()
             netService = nil
         }
-    }
-
-    // MARK: - Hex helpers
-
-    private static func hexString(from data: Data) -> String {
-        data.map { String(format: "%02x", $0) }.joined()
-    }
-
-    private static func data(fromHex hex: String) -> Data? {
-        guard hex.count == 32 else { return nil }
-        var data = Data(capacity: 16)
-        var index = hex.startIndex
-        for _ in 0..<16 {
-            let next = hex.index(index, offsetBy: 2)
-            guard let byte = UInt8(hex[index..<next], radix: 16) else { return nil }
-            data.append(byte)
-            index = next
-        }
-        return data
     }
 
     // MARK: - NetServiceDelegate
