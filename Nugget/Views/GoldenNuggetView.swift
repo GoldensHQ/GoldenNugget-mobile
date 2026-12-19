@@ -2,6 +2,7 @@ import SwiftUI
 import Minimuxer
 import Foundation
 import UIKit
+import UserNotifications
 
 /// Which device-writing run a shared piece of UI is reporting.
 ///
@@ -82,6 +83,11 @@ struct GoldenNuggetView: View {
     /// this is what keeps their titles and messages honest while the
     /// mechanics stay in one place.
     @State private var lastRunKind: RunKind = .apply
+    /// Find My blocked a restore: show a popup and let the user confirm they
+    /// turned it off, then retry the same run.
+    @State private var showFindMyRetryAlert = false
+    @State private var findMyRetryMessage: String = ""
+    @State private var findMyRetryResetPages: Set<ResetPage> = []
     @State private var showSuccessAlert = false
     @State private var runCrashReport: String?
     /// The report the previous launch's crash left behind, read once on
@@ -405,6 +411,23 @@ struct GoldenNuggetView: View {
                 Text("")
             }
         }
+        .alert("Find My is enabled", isPresented: $showFindMyRetryAlert) {
+            Button("I turned off Find My, Retry") {
+                let pages = findMyRetryResetPages
+                let kind = lastRunKind
+                showFindMyRetryAlert = false
+                if kind == .reset {
+                    performReset(pages: pages)
+                } else {
+                    runApply()
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                showFindMyRetryAlert = false
+            }
+        } message: {
+            Text(findMyRetryMessage)
+        }
         .sheet(isPresented: Binding(get: { runCrashReport != nil }, set: { if !$0 { runCrashReport = nil } })) {
             if let report = runCrashReport {
                 RunCrashReportSheet(report: report,
@@ -604,11 +627,17 @@ struct GoldenNuggetView: View {
                 // confirmation: the reset claims the same keepalive, so a run
                 // that could not be kept alive is refused while the button is
                 // still in view, not after the picker.
-                do {
-                    try ApplyKeepAlive.shared.requireAlwaysLocationForApply()
-                    showResetSheet = true
-                } catch {
-                    errorText = error.localizedDescription
+                Task { @MainActor in
+                    if await FindMyStatus.isEnabled() {
+                        errorText = "Find My is enabled on this device. Disable Find My in Settings, then try again."
+                        return
+                    }
+                    do {
+                        try ApplyKeepAlive.shared.requireAlwaysLocationForApply()
+                        showResetSheet = true
+                    } catch {
+                        errorText = error.localizedDescription
+                    }
                 }
             }
             NativeNote("Puts whole pages back to stock on the device. The next screen picks which ones and names the files it writes.")
@@ -778,6 +807,7 @@ struct GoldenNuggetView: View {
                     crashReport = makeRunCrashReport(error: msg, device: device, operation: "Reset")
                 }
             }
+            let findMyBlocked = !succeeded && isFindMyRefusal(recordedError)
             // The reset half of the operation history (`apply_history.py`).
             ApplyHistory.record(mode: "reset",
                                 success: succeeded,
@@ -793,6 +823,12 @@ struct GoldenNuggetView: View {
                 showStatus(text, tone)
                 showSuccessAlert = succeeded
                 runCrashReport = crashReport
+                if findMyBlocked {
+                    findMyRetryMessage = "Find My is enabled on the device. Turn off Find My in Settings, then confirm to retry the restore."
+                    findMyRetryResetPages = pages
+                    showFindMyRetryAlert = true
+                    sendFindMyNotification()
+                }
             }
         }
     }
@@ -1366,36 +1402,42 @@ struct GoldenNuggetView: View {
         // would run (the same compile, so it cannot drift), then show the
         // summary.  A status-bar payload that cannot be built fails here, before
         // a confirmation the apply would then refuse.
-        do {
-            // The Always-location requirement is checked before the summary so
-            // a refused apply never shows a confirmation the run cannot honour.
-            // This is the same rule `start()` enforces; here it also asks for
-            // the permission while the Apply button is still in view.
-            try ApplyKeepAlive.shared.requireAlwaysLocationForApply()
-            let safety = HotLoadService.shared.currentPolicy
-            var features: Set<String> = []
-            if posterBoardSelection.isActive { features.insert("PosterBoard") }
-            if statusBarSelection.isActive { features.insert("Status Bar") }
-            if templateSelection.isActive { features.insert("Templates") }
-            if iconThemes.isActive { features.insert("Icon Themes") }
-            try safety.requireAllowed(features: features)
-            let community = try CommunityTemplateStore.shared.compile(version: identity.version)
-            if !community.isEmpty { try safety.requireAllowed(features: ["Templates"]) }
-            try safety.validateCommunity(community)
-            applyPreview = try ApplyPreview.build(
-                selection: tweakSelection,
-                statusBar: statusBarSelection,
-                skipSetupEnabled: SkipSetupSettings.shared.skipSetupEnabled,
-                deviceVersion: identity.version,
-                isIPhone: identity.isIPhone, deviceModel: identity.productType,
-                communityPayloads: community,
-                iconThemes: iconThemes.selection,
-                hiddenTweakIDs: safety.hiddenTweakIDs,
-                forcedDaemonKeys: safety.forcedDaemonKeys,
-                safetyWarnings: safety.warnings(for: tweakSelection) + safety.warnings(forFeatures: features))
-            showApplyConfirm = true
-        } catch {
-            errorText = error.localizedDescription
+        Task { @MainActor in
+            if await FindMyStatus.isEnabled() {
+                errorText = "Find My is enabled on this device. Disable Find My in Settings, then try again."
+                return
+            }
+            do {
+                // The Always-location requirement is checked before the summary so
+                // a refused apply never shows a confirmation the run cannot honour.
+                // This is the same rule `start()` enforces; here it also asks for
+                // the permission while the Apply button is still in view.
+                try ApplyKeepAlive.shared.requireAlwaysLocationForApply()
+                let safety = HotLoadService.shared.currentPolicy
+                var features: Set<String> = []
+                if posterBoardSelection.isActive { features.insert("PosterBoard") }
+                if statusBarSelection.isActive { features.insert("Status Bar") }
+                if templateSelection.isActive { features.insert("Templates") }
+                if iconThemes.isActive { features.insert("Icon Themes") }
+                try safety.requireAllowed(features: features)
+                let community = try CommunityTemplateStore.shared.compile(version: identity.version)
+                if !community.isEmpty { try safety.requireAllowed(features: ["Templates"]) }
+                try safety.validateCommunity(community)
+                applyPreview = try ApplyPreview.build(
+                    selection: tweakSelection,
+                    statusBar: statusBarSelection,
+                    skipSetupEnabled: SkipSetupSettings.shared.skipSetupEnabled,
+                    deviceVersion: identity.version,
+                    isIPhone: identity.isIPhone, deviceModel: identity.productType,
+                    communityPayloads: community,
+                    iconThemes: iconThemes.selection,
+                    hiddenTweakIDs: safety.hiddenTweakIDs,
+                    forcedDaemonKeys: safety.forcedDaemonKeys,
+                    safetyWarnings: safety.warnings(for: tweakSelection) + safety.warnings(forFeatures: features))
+                showApplyConfirm = true
+            } catch {
+                errorText = error.localizedDescription
+            }
         }
     }
 
@@ -1466,6 +1508,7 @@ struct GoldenNuggetView: View {
                     crashReport = makeRunCrashReport(error: msg, device: device, operation: "Apply")
                 }
             }
+            let findMyBlocked = !succeeded && isFindMyRefusal(recordedError)
             // The apply/reset history the reference keeps in
             // `AppDataLocation/GoldenNugget/History/operations.json`
             // (`apply_history.record_operation`).  Best-effort and off the main
@@ -1484,6 +1527,13 @@ struct GoldenNuggetView: View {
                 showStatus(text, tone)
                 showSuccessAlert = succeeded
                 runCrashReport = crashReport
+                if findMyBlocked {
+                    findMyRetryMessage = "Find My is enabled on the device. Turn off Find My in Settings, then confirm to retry the restore."
+                    findMyRetryResetPages = []
+                    showFindMyRetryAlert = true
+                    // Local notification so the user sees it even if they switched away.
+                    sendFindMyNotification()
+                }
                 // The reset is spent. It is deliberately not persisted, and it must not
                 // survive its own delivery either — the next run would clear the store
                 // again. (The page that used to apply it did this; the Apply lives here
@@ -1509,6 +1559,27 @@ struct GoldenNuggetView: View {
         msg.localizedCaseInsensitiveContains("MBErrorDomain")
             || msg.localizedCaseInsensitiveContains("Not enough space")
             || msg.localizedCaseInsensitiveContains("Disable Find My and try again")
+    }
+
+    /// Find My / FMIP refusal detected from the restore error.
+    private func isFindMyRefusal(_ msg: String) -> Bool {
+        let lower = msg.lowercased()
+        return lower.contains("find my") || lower.contains("fmip")
+    }
+
+    /// Local notification so the user sees the Find My prompt even if they
+    /// switched away while the restore was running.
+    private func sendFindMyNotification() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "GoldenNugget"
+            content.body = "Find My is enabled. Turn off Find My, then return to the app and confirm to retry."
+            content.sound = .default
+            let req = UNNotificationRequest(identifier: "findmy-blocked-\(UUID().uuidString)", content: content, trigger: nil)
+            center.add(req)
+        }
     }
 
     /// Build a plain-text crash report for a failed run, so the user can copy

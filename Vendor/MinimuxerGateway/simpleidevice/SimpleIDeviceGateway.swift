@@ -260,6 +260,24 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         }
     }
 
+    public func getLockdownValue(key: String, domain: String) async throws -> String? {
+        try await withFFIDispatch {
+            try self.verifyInitialized()
+            let device = try self.ensureDevice()
+            if let value = try? device.getValue(domain: domain, key: key) {
+                switch value {
+                case .string(let s): return s
+                case .integer(let i): return String(i)
+                case .real(let d): return String(d)
+                case .boolean(let b): return String(b)
+                case .uid(let u): return String(u)
+                default: return nil
+                }
+            }
+            return nil
+        }
+    }
+
     // MARK: - DDI / mounter
 
     public func isDDIMounted() async throws -> Bool {
