@@ -80,8 +80,8 @@ enum AppDestination: String, CaseIterable, Identifiable, Hashable {
     ///
     /// The HotLoad policy can hide a feature for a device/version pair. Wallet and
     /// Passcode are always offered otherwise: their writes go through Hotd0g and
-    /// need no AirLift availability gate, pairing record, or tunnel. A row that
-    /// opens a page saying "not available" is worse than no row.
+    /// need no pairing record or tunnel. A row that opens a page saying "not
+    /// available" is worse than no row.
     func isAvailable(policy: HotLoadPolicy, device: DeviceIdentity) -> Bool {
         allowed(by: policy)
     }

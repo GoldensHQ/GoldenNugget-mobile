@@ -29,8 +29,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: Apple Development
     DEVELOPMENT_TEAM: L7HX85L6GU
-    CURRENT_PROJECT_VERSION: 15
-    MARKETING_VERSION: 10.0
+    CURRENT_PROJECT_VERSION: 16
+    MARKETING_VERSION: 10.0.1
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR: none
   configs:
@@ -61,8 +61,6 @@ targets:
         product: Minimuxer
       - package: Minimuxer
         product: ZIPFoundation
-      - package: Minimuxer
-        product: AirliftFFI
       - sdk: libsqlite3.tbd
       - sdk: CoreLocation.framework
       - sdk: Security.framework

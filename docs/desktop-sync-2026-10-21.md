@@ -12,7 +12,7 @@ Reference: adjacent `GoldenNugget` checkout, `0f93fa26524d8bc483019fa9ea6f93117a
 - iOS 27 status-bar archives support fixed network badges for both SIMs. Unset signal bars omit `displayValue`; explicit zero remains an override. Network type remains zero unless selected; a carrier name is required for an entry.
 - Checked Skip Setup, PosterBoard embedded assets and CAML templates against the reference; no regeneration was needed.
 
-The SwiftUI layout remains native. Desktop-only Qt navigation and desktop device transport are not copied. Mobile AirLift remains hidden from iOS 27.2 beta 3 onward as previously requested. Existing Protective / PosterBoard preservation and DVD role fixes remain included; DVD visibility still needs device confirmation.
+The SwiftUI layout remains native. Desktop-only Qt navigation and desktop device transport are not copied. The legacy direct-write path retains its previous visibility behavior. Existing Protective / PosterBoard preservation and DVD role fixes remain included; DVD visibility still needs device confirmation.
 
 ## Validation
 
@@ -35,7 +35,7 @@ The SwiftUI layout remains native. Desktop-only Qt navigation and desktop device
   and must pass schema validation before reset can continue.
 - Desktop Python certificate setup and Qt device-monitor signal fixes do not
   apply to native URLSession and the mobile device monitor. Passcode Themes
-  remain an unported desktop feature. Existing mobile AirLift gates are retained.
+  remain an unported desktop feature. Existing mobile direct-write gates are retained.
 
 - Reset-plan comparison also found missing OTA managed-preference cleanup in the
   Daemons page. It now clears MobileAsset preferences after the stock launchd

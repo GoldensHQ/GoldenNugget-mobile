@@ -397,8 +397,8 @@ extension WirelessPairing {
         subject.generation = 2
         let current = NetService(domain: "local.", type: "_gn-regression._tcp.", name: "current", port: 1)
         subject.netService = current
-        let stale = AirliftPairing.Paired(deviceName: "old", deviceModel: "old", deviceUDID: "",
-                                        pairingFilePath: "/does-not-exist", hostAltIRKHex: "")
+        let stale = PairedDeviceRecord(name: "old", model: "old",
+                                       pairingFilePath: "/does-not-exist", hostAltIRK: nil)
         subject.finish(.success(stale), generation: 1)
         return subject.netService === current
     }

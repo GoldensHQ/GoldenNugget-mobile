@@ -4,7 +4,7 @@ GoldenNugget Mobile: Guide for AI agents
 
 1. Swift 6
 2. xcode 26 or xbuild with iOS 26+ SDK
-3. Rust (neospring, airlift)
+3. Rust (neospring)
 4. Python (Optional, but nedeed to generate code from desktop version and some scripts)
 
 ## notes

@@ -3,8 +3,8 @@ import Foundation
 import ZIPFoundation
 #endif
 
-/// Local archive extraction used by features that no longer reach the device
-/// through AirLift's FFI helpers.
+/// Local archive extraction used by features that write through Hotd0g rather
+/// than an FFI extractor.
 ///
 /// The device writes themselves are Hotd0g's job; unpacking a `.tendies` pack or
 /// a `.passthm` theme happens entirely on this side first. ZIPFoundation is the
@@ -12,8 +12,8 @@ import ZIPFoundation
 /// harnesses without the package compilable rather than shelling out.
 enum LocalArchive {
     /// Unpack every safe file and directory entry of a ZIP into `destination`.
-    /// `__MACOSX` and `.DS_Store` entries are skipped, as the old AirLift FFI
-    /// extractor did, and symlinks/escaping paths are ignored.
+    /// `__MACOSX` and `.DS_Store` entries are skipped, and symlinks/escaping
+    /// paths are ignored.
     static func extractZip(archiveURL: URL, to destination: URL) throws {
         #if canImport(ZIPFoundation)
         let archive: Archive

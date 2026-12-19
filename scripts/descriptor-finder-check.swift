@@ -16,7 +16,7 @@
 //               Mercury preservation and malformed plist rejection.
 //   4  APPLY    current Collections provider delivery and failure propagation.
 //
-// Run: python3 scripts/check-posterboard-airlift.py [pack.tendies ...]
+// Run: python3 scripts/check-posterboard-hotd0g.py [pack.tendies ...]
 //
 // The real source is concatenated, not copied, so `private` members are in
 // scope and the code under test is the code that ships. The stubs below are the

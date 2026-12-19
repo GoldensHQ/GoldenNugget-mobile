@@ -109,7 +109,7 @@ private struct AppLogFamilyRule {
 /// The concise-log policy for `goldennugget.log` and the in-app run log.
 ///
 /// Apply used to produce thousands of nearly identical lines — one per photo,
-/// one per AFC file, one per backup placeholder, one per AirLift callback, plus
+/// one per AFC file, one per backup placeholder, one per protocol callback, plus
 /// a fresh diagnostics dump on every retry. They are useful in the device
 /// console, but in the app they push the single actionable line ("apply failed:
 /// …") off the screen and fill the 2 MiB file before the failure is written.
@@ -134,7 +134,6 @@ private final class AppLogConciseFilter: @unchecked Sendable {
         "wait": .init(label: "wait observation", cadence: 3, summaryEvery: 20),
         "placeholder": .init(label: "placeholder", cadence: 20, summaryEvery: 100),
         "commit": .init(label: "commit", cadence: 20, summaryEvery: 100),
-        "airlift": .init(label: "AirLift library", cadence: 20, summaryEvery: 100),
         // A diagnostics block or Rust excerpt is a multi-line snapshot. The
         // first one in a run is kept; repeating it on every retry is what made
         // apply failures unreadable.
@@ -153,7 +152,7 @@ private final class AppLogConciseFilter: @unchecked Sendable {
 
     /// Returns the line to fan out, or `nil` when this occurrence was folded
     /// into a counted marker. `forcedFamily` is used by callers that know a
-    /// line came from a high-volume trampoline (AirLift) but whose text has no
+    /// line came from a high-volume trampoline but whose text has no
     /// stable prefix of its own.
     func emittedLine(for raw: String, forcedFamily: String?) -> String? {
         let family = forcedFamily ?? Self.family(for: raw)
@@ -327,7 +326,7 @@ extension AppLog {
     static func write(_ line: String) { shared.log(line) }
 
     /// A line from a known high-volume trampoline whose text has no stable
-    /// prefix. Used by the AirLift C callback, which forwards library output
+    /// prefix. Used by high-volume C callbacks that forward library output
     /// verbatim; errors still pass through `isImportant` before this family is
     /// applied.
     static func writeDetail(_ line: String, family: String) {

@@ -1556,7 +1556,9 @@ class GoldenNuggetEngine {
         log("Restoring backup… (this is the stage that finalizes on the device)")
         let code = try await ChannelRecovery.retry(
             label: label,
-            attempts: 3,
+            attempts: 18,
+            delaySeconds: 3,
+            maxDelaySeconds: 3,
             diagnostics: { await Diagnostics.report() }
         ) {
             try await RestoreRunner.run(backupRoot: backupRoot, sourceIdentifier: udid)

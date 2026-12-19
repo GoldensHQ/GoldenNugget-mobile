@@ -217,13 +217,6 @@ targets:
       # by hand — hence the comment.
       - package: Minimuxer
         product: ZIPFoundation
-      # The AirTraffic sandbox escape, same package, third product. `import
-      # AirliftFFI` needs this line as well as the one in Package.swift, for the
-      # same reason ZIPFoundation does. Deliberately NOT embedded by hand the
-      # way EMProxy is: that slice is a static .a, so there is no framework to
-      # copy into Frameworks/ and nothing to re-sign.
-      - package: Minimuxer
-        product: AirliftFFI
       - sdk: libsqlite3.tbd
       # ApplyKeepAlive uses CoreLocation for the background keepalive. It is a
       # system framework: link, do not embed. Mirror it in Package.swift's

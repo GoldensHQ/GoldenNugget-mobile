@@ -14,12 +14,17 @@ public struct PairedDeviceRecord: Sendable {
     public let model: String
     public let pairingFilePath: String
     public let pairingFile: any PairingFile
-    
-    public init(name: String, model: String, pairingFilePath: String, pairingFile: any PairingFile) {
+    /// Host altIRK returned by a device-initiated wireless pairing, or nil when
+    /// the pairing path did not produce one.
+    public let hostAltIRK: Data?
+
+    public init(name: String, model: String, pairingFilePath: String,
+                pairingFile: any PairingFile, hostAltIRK: Data? = nil) {
         self.name = name
         self.model = model
         self.pairingFilePath = pairingFilePath
         self.pairingFile = pairingFile
+        self.hostAltIRK = hostAltIRK
     }
 }
 
@@ -62,6 +67,7 @@ public protocol DeviceGatewayAPI: AnyObject, Sendable {
         hostName: String,
         hostModel: String,
         outPath: String,
+        hostAltIRK: Data?,
         onReady: @escaping @Sendable (String, UInt16, [String: String]) -> Void,
         onPin: @escaping @Sendable (String) -> Void
     ) async throws -> PairedDeviceRecord
@@ -317,5 +323,25 @@ public struct AfcFsUnsupportedError: LocalizedError {
 
     public var errorDescription: String? {
         "This gateway backend does not implement the AFC filesystem (com.apple.afc) service."
+    }
+}
+
+public extension DeviceGatewayAPI {
+    /// Compatibility overload for callers that do not persist a host altIRK.
+    func startWirelessPair(
+        hostName: String,
+        hostModel: String,
+        outPath: String,
+        onReady: @escaping @Sendable (String, UInt16, [String: String]) -> Void,
+        onPin: @escaping @Sendable (String) -> Void
+    ) async throws -> PairedDeviceRecord {
+        try await startWirelessPair(
+            hostName: hostName,
+            hostModel: hostModel,
+            outPath: outPath,
+            hostAltIRK: nil,
+            onReady: onReady,
+            onPin: onPin
+        )
     }
 }

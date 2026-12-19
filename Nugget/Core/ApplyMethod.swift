@@ -7,7 +7,6 @@ import Foundation
 /// record at all.
 enum ApplyMethod: String, CaseIterable, Identifiable, Hashable {
     case backup
-    case airlift
     case hotd0g
 
     var id: String { rawValue }
@@ -15,7 +14,6 @@ enum ApplyMethod: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .backup: return String(localized: "Protective backup")
-        case .airlift: return String(localized: "AirLift (AirTraffic)")
         case .hotd0g: return String(localized: "Hotd0g (sandbox escape)")
         }
     }
@@ -24,8 +22,6 @@ enum ApplyMethod: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .backup:
             return "Uses a protective backup and a restore. Needs the LocalDevVPN tunnel and a pairing record."
-        case .airlift:
-            return "Writes into app containers over AirTraffic. Needs iOS 26.2+, LocalDevVPN and a pairing record."
         case .hotd0g:
             return "Uses the Hotd0g sandbox escape. No tunnel and no pairing record are needed. "
                 + "It can only write mobile-owned files under "
@@ -46,13 +42,9 @@ enum ApplyMethod: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum ApplyMethodSettings {
-    static let key = "ApplyMethod"
-
-    static var current: ApplyMethod {
-        get {
-            guard let raw = UserDefaults.standard.string(forKey: key) else { return .backup }
-            return ApplyMethod(rawValue: raw) ?? .backup
-        }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
-    }
+    /// Protective backup is the only apply method offered in Settings now.
+    ///
+    /// Any previously stored choice is ignored so a run always uses the
+    /// supported Protective backup path.
+    static var current: ApplyMethod { .backup }
 }

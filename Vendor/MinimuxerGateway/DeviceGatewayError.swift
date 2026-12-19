@@ -22,6 +22,7 @@ open class DeviceGatewayError: LocalizedError, CustomStringConvertible, @uncheck
         public static let deviceEndpointIpNotAvailable = Code("deviceEndpointIpNotAvailable")
         public static let invalidTargetEndpoint = Code("invalidTargetEndpoint")
         public static let unsupportedOperation = Code("unsupportedOperation")
+        public static let deviceRefusal = Code("deviceRefusal")
     }
 
     public let code: Code
@@ -50,6 +51,8 @@ open class DeviceGatewayError: LocalizedError, CustomStringConvertible, @uncheck
             return reason.isEmpty ? "Invalid target endpoint IP or port." : reason
         case .unsupportedOperation:
             return "Operation '\(reason)' is not supported."
+        case .deviceRefusal:
+            return reason.isEmpty ? "The device refused the operation." : reason
         default:
             return reason
         }

@@ -15,7 +15,7 @@ import UIKit
 /// So the same reasoning as the Wallet page applies: there is nothing a
 /// protective backup can carry, and the file has to be written where the process
 /// that draws it will look. Hotd0g can write that mobile-owned Library path
-/// directly, with no AirLift tunnel or pairing record.
+/// directly, with no tunnel or pairing record.
 ///
 /// ## The naming contract
 ///
@@ -176,7 +176,7 @@ enum PasscodeThemeReader {
     /// Unpack and index a theme.
     ///
     /// Extraction is local ZIPFoundation work through `LocalArchive`, matching
-    /// the rest of the app's archive handling; no device connection or AirLift
+    /// the rest of the app's archive handling; no device connection or
     /// FFI is involved. `async` is kept for the caller, which already runs this
     /// inside a security-scoped document-picker task.
     static func inspect(url: URL) async throws -> PasscodeThemeInfo {

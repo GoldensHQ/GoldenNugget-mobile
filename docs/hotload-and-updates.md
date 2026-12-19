@@ -85,7 +85,7 @@ to date, and a missing release (404) has its own message. Installation uses the
 user's existing sideloading tool; the app cannot replace its own signed binary.
 Update results stay in memory for the session; HotLoad rules persist across runs.
 
-The gate applies to the app shell and new engine/AirLift operations. It does not
+The gate applies to the app shell and new engine operations. It does not
 forcibly kill a device restore already in progress when a network refresh lands.
 
 ## Validation

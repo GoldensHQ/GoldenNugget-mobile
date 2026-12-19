@@ -2,7 +2,7 @@ import Foundation
 import Minimuxer
 import SwiftUI
 
-/// Device facts for tweak compatibility and build-specific AirLift availability.
+/// Device facts for tweak compatibility and build-specific checks.
 ///
 /// GoldenNugget reads them off lockdown (`get_current_device_version` /
 /// `get_current_device_model`) and hands them to

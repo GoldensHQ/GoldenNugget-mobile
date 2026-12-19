@@ -51,7 +51,7 @@ struct PasscodeThemeView: View {
         Section {
             Text(identity.describe)
                 .font(.headline)
-            NativeNote("The keypad's artwork is written into /var/mobile/Library/Caches/TelephonyUI-… through Hotd0g. It is a cache rather than a preference, so a backup cannot carry it, and no AirLift pairing record or tunnel is needed. Lock the device to see the result.")
+            NativeNote("The keypad's artwork is written into /var/mobile/Library/Caches/TelephonyUI-…, which is a cache rather than a preference, so a backup cannot carry it. Lock the device to see the result.")
         }
     }
 

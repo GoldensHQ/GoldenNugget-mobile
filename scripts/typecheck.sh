@@ -109,7 +109,6 @@ xargs < /tmp/typecheck-sources.txt xcrun swiftc -typecheck \
   -target arm64-apple-ios26.0 \
   -swift-version 5 \
   -I "$PRODUCTS" \
-  -I Vendor/AirliftFFI.xcframework/ios-arm64/Headers \
   -I Vendor/EMProxy.xcframework/ios-arm64/Headers \
   > /tmp/typecheck.log 2>&1 || true
 

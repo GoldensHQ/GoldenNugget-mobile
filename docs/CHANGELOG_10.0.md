@@ -6,7 +6,7 @@ A big refactor of applying
 - Successful apply shows a Discord invite prompt; a crash during apply opens a crash report sheet
 - Home page shows an update card when a newer mobile release is available
 - HotLoad caches mobile safety rules for offline use; Settings keeps its master switch, manual rule refresh and update checks
-- Remove airlift
+- Remove the legacy AirTraffic integration
 - Hotd0g writes directly into the PosterBoard container instead of a protective backup
 - More tweaks on iOS 27
 - Apple Wallet card skins written straight into Passbook through Hotd0g

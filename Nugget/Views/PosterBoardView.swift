@@ -60,7 +60,6 @@ struct PosterBoardView: View {
     ///
     /// `@AppStorage` would have been the shorter version, but the page seeds this
     /// from the persisted setting and writes it back on change so a legacy saved
-    /// `"airlift"` value is migrated through the same path as any other choice.
     @State private var applyMode: PosterBoardApplyMode = .backup
 
     /// The imported pack awaiting a Convert / Install-as-is answer, if any. See

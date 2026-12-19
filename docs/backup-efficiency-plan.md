@@ -323,10 +323,9 @@ which is the failure mode we are trying to avoid).
   unfilled gap with no retransmissions (`WireCensus.swift:27-36`). If P0 shows those are
   common, the reorder window/MTU are the knobs; they live in vendored Rust, so this is an
   upstream-cost change with a measurable payoff, not a free one.
-- **Two tunnels, one link.** `Airlift` deliberately holds its own RSD tunnel
-  (`Airlift.swift:18-26`). An Airlift write (or a background `streamSyslog`,
-  `Airlift.swift:289-313`) running during a backup competes for the same path. Serialize
-  them: stop any stream and refuse to start an Airlift write while a backup/restore is in
+- **Two tunnels, one link.** The old FFI bridge deliberately held its own RSD tunnel.
+  A direct write (or a background syslog stream) running during a backup competes for
+  the same path. Serialize them: stop any stream and refuse to start a direct write while a backup/restore is in
   flight.
 
 ---
@@ -359,7 +358,7 @@ the baseline. On a phone, the media store and the baseline are the ones that mat
 | P1a | Merge the two pulls | `GoldenNuggetEngine.swift`, `ProtectiveBackup.swift`, `PosterBoardBackup.swift` | one device walk removed per wallpaper apply | medium (ordering: pull → extract → compile → prune → inject) | same restore content; one fewer backup session in the log | **landed, `Dev.MergePulls` off** |
 | P1b | AFC incremental skip | `AfcMediaBackup.swift` | media re-copy → near zero on repeat applies | low | stored file count and bytes on run 2 | **landed** |
 | P2 | Baseline reuse (gated) | new `BackupBaseline.swift`, `HostManifests`, `GoldenNuggetEngine`, `ProtectiveBackup`, `ManifestStore`, `AppPaths` | offered bytes on repeat applies, order-of-magnitude | high (device semantics) | §3 gate | **landed, `Dev.IncrementalPull` off; gate unrun** |
-| P4 | Retry/jktcp/serialization | `ChannelRecovery.swift`, `Airlift` call sites | removes double-spend | low-medium | retry counter + wire counters | not started |
+| P4 | Retry/jktcp/serialization | `ChannelRecovery.swift` | removes double-spend | low-medium | retry counter + wire counters | not started |
 
 **Do not redo** (already landed, see `docs/restore-path-audit.md:34-44`): the prune's single
 transaction and `_keep` primary key, the one-walk orphan sweep, log batching, the

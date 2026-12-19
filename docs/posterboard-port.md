@@ -54,7 +54,7 @@ Every payload still lands in `AppDomain-com.apple.PosterBoard`, through the exis
 app-container PoC and the footnote's sibling rows), and its row shape was already measured
 in `TweakRowProfile`. PosterBoard introduced no new row shape.
 
-The later AirLift container-write mode is an exception to this channel and is now
+The later direct container-write mode is an exception to this channel and is now
 **deprecated for PosterBoard**. It stays functional so existing selections do not
 change under a user, but new installs default to protective backup, the mode picker
 labels it, and the run log warns when it is used. Protective backup is the supported
@@ -221,7 +221,7 @@ The port of `apply_tweak`. Three things matter:
    starting with a dot": `.com.apple.posterkit.provider.contents.configurableOptions.plist`
    is a legitimate descriptor plist (Apple hides it with a leading dot) and carries
    `preferredRenderingConfiguration`, which the poster editor reads for depth — skipping it
-   shipped a descriptor with no depth controls. (AirLift's `randomizeIdentifiers` is a
+   shipped a descriptor with no depth controls. (The legacy FFI's `randomizeIdentifiers` is a
    different path — a device-side rewrite, not an injected payload — and is unchanged.)
 3. **`update_for_family` emits XML** (`plistlib.dumps`'s default) while the reset
    preferences plist is **binary** (the reference asks for `FMT_BINARY` explicitly). The

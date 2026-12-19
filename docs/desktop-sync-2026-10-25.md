@@ -44,7 +44,7 @@ were left intact. Existing mobile changes were retained.
 Desktop Qt layout, translation resources, Python worker/session refactors and
 Python-specific I/O optimizations are not copied into the SwiftUI application.
 Native PosterBoard resources, CAML templates and Skip Setup already match this
-reference. Existing AirLift availability gates and mobile transport remain.
+reference. Existing mobile transport remains.
 Mixed legacy-container/community packages, icon-theme and passcode-theme parity
 retain their previously documented limitations. Physical-device restore and
 Siri activation still require hardware verification.

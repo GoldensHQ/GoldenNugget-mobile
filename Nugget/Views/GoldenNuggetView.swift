@@ -459,7 +459,7 @@ struct GoldenNuggetView: View {
                 }
                 // The engine has reported whole-percent progress all along and
                 // this view has been storing it in `progress` without ever
-                // showing it, which left a multi-minute AirLift injection
+                // showing it, which left a multi-minute injection
                 // looking exactly like a hung one.
                 progressView
                 // A stall guard that waits minutes for a device that may be
@@ -1294,7 +1294,16 @@ struct GoldenNuggetView: View {
                 text = "❌ \(msg)"
                 tone = .error
                 recordedError = msg
-                crashReport = makeApplyCrashReport(error: msg, device: device)
+                // Device-domain refusals are expected device responses, not app
+                // crashes: show the message and log it, but do not open the
+                // crash-report sheet for them.  Codes 105, 205 and 211 surface as
+                // their actionable messages, so match those too.
+                let isDeviceRefusal = msg.localizedCaseInsensitiveContains("MBErrorDomain")
+                    || msg.localizedCaseInsensitiveContains("Not enough space")
+                    || msg.localizedCaseInsensitiveContains("Disable Find My and try again")
+                if !isDeviceRefusal {
+                    crashReport = makeApplyCrashReport(error: msg, device: device)
+                }
             }
             // The apply/reset history the reference keeps in
             // `AppDataLocation/GoldenNugget/History/operations.json`

@@ -7,14 +7,14 @@ This change addresses the 13 findings from the audit of `43eb25a`.
 - **2, 3, 12 — template paths:** archives reject escaping paths and symlinks before reading resources. Option paths and picker rename destinations are checked too. Resolved paths must remain within their staging root; recursive globs skip symlinks. Reversed character ranges match nothing instead of trapping.
 - **4, 8, 13 — template inputs:** replacement files remain available during compilation and retries. Each picked file gets its own staging path, so choosing a second replacement cannot delete another option's input. Restored value-type options are assigned back to the template, including explicit empty multi-selections. File filters use extensions without a leading dot.
 - **9 — domain delivery:** only files inside a template's `container` tree become restore payloads. Config files and preview resources remain local.
-- **10, 11 — PosterBoard:** AirLift configures and delivers descriptor templates, including template-only and mixed selections. Container templates are rejected before device preparation with a direction to use Protective backup. An undeliverable source cannot silently count as a successful mixed apply. The backup path fetches the device database for template-only wallpaper additions as well as ordinary packs.
+- **10, 11 — PosterBoard:** the direct container-write path configures and delivers descriptor templates, including template-only and mixed selections. Container templates are rejected before device preparation with a direction to use Protective backup. An undeliverable source cannot silently count as a successful mixed apply. The backup path fetches the device database for template-only wallpaper additions as well as ordinary packs.
 
 ## Regression checks
 
 ```sh
 python3 scripts/check-template-safety.py
 python3 scripts/check-desktop-sync.py
-python3 scripts/check-posterboard-airlift.py
+python3 scripts/check-posterboard-hotd0g.py
 python3 scripts/check-posterboard-backup.py
 scripts/build-ipa.sh Release
 ```

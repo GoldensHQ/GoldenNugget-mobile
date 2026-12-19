@@ -105,6 +105,14 @@ enum TransportFailure: Error, LocalizedError {
     /// minutes the earlier attempt spent crawling.
     case deviceLocked(label: String, raw: String)
 
+    /// The device is not ready for the operation yet (`MBErrorDomain/1`:
+    /// "SpringBoard is not ready for a restore", or the session closed before
+    /// the device sent its final status message).
+    ///
+    /// Transient and not about the backup's contents.  Desktop retries this for
+    /// up to 18 attempts × 3 s while SpringBoard finishes coming up.
+    case deviceNotReady(label: String, raw: String)
+
     /// The exchange ended without the device finishing the work, and without
     /// naming an error.
     ///
@@ -132,6 +140,7 @@ enum TransportFailure: Error, LocalizedError {
         case .cancelled(let l), .handshakeSilent(let l, _), .streamStalled(let l, _, _),
              .tunnelCrawl(let l, _, _, _, _, _, _), .channelLost(let l, _),
              .deviceRejected(let l, _), .deviceLocked(let l, _),
+             .deviceNotReady(let l, _),
              .restoreIncomplete(let l, _), .notReady(let l, _), .unknown(let l, _):
             return l
         }
@@ -190,6 +199,8 @@ enum TransportFailure: Error, LocalizedError {
             return .failFast(reason: "the device rejected the request")
         case .deviceLocked:
             return .failFast(reason: "the device is locked")
+        case .deviceNotReady:
+            return .retry(floor: .dropRSD, reason: "the device is not ready yet (MBErrorDomain/1)")
         // A short restore is deterministic: the same manifest goes to the same
         // device and it stops at the same place.  The work is in the host-side
         // accounting, not in another attempt.
@@ -308,6 +319,13 @@ enum TransportFailure: Error, LocalizedError {
                 + "alone for minutes, so the device locks itself in the middle of the run and the "
                 + "NEXT attempt is the one that reports it."
 
+        case .deviceNotReady(let label, let raw):
+            return "\(label) failed because the device is not ready yet (\(raw)). This is the "
+                + "MBErrorDomain/1 answer: either SpringBoard has not finished starting (it says "
+                + "\"SpringBoard is not ready for a restore\") or the device closed the session "
+                + "before sending its final status. It is transient — keep the device unlocked "
+                + "and let the retry open a fresh mobilebackup2 session."
+
         case .restoreIncomplete(let label, let raw):
             return "\(label) stopped short: \(raw). The device ended the exchange without naming an "
                 + "error, which is exactly why nothing looked wrong — a restore it abandons part-way "
@@ -362,6 +380,28 @@ enum TransportFailureClassifier {
         "device locked",
     ]
 
+    /// "The device is not ready yet."
+    ///
+    /// Desktop retries `MBErrorDomain/1` when SpringBoard has not finished
+    /// starting ("SpringBoard is not ready for a restore"), and the same code
+    /// is emitted by simpleidevice when the device closes the session without
+    /// sending a final `DLMessageProcessMessage` (its initial result code is
+    /// -1, which formats as code 1).
+    static let deviceNotReadyPhrases: [String] = [
+        "springboard is not ready for a restore",
+        "ready for a restore",
+        "closed the session before confirming",
+        "closed the backup session before confirming",
+        "closed the restore session before confirming",
+    ]
+
+    /// Exact numeric markers for device error code 1, matched with a
+    /// non-digit boundary so `/10` or `/105` never collide.
+    static let deviceNotReadyCodeMarkers: [String] = [
+        "mberrordomain/1",
+        "device error code 1",
+    ]
+
     /// "The device understood and said no."
     ///
     /// Named so the log can say why a retry was skipped.  These are the
@@ -396,6 +436,24 @@ enum TransportFailureClassifier {
         "not initialized",
     ]
 
+    /// True when the text carries the transient "device not ready" signal.
+    static func isDeviceNotReadyText(_ lower: String) -> Bool {
+        if deviceNotReadyPhrases.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        for marker in deviceNotReadyCodeMarkers {
+            var search = lower.startIndex..<lower.endIndex
+            while let range = lower.range(of: marker, range: search) {
+                let after = lower[range.upperBound...]
+                if after.isEmpty || !(after.first?.isNumber ?? false) {
+                    return true
+                }
+                search = range.upperBound..<lower.endIndex
+            }
+        }
+        return false
+    }
+
     /// Classify a thrown error.  An already-typed failure passes through
     /// unchanged, which is what keeps the stall guard's own verdicts intact
     /// through the retry ladder.
@@ -410,6 +468,12 @@ enum TransportFailureClassifier {
         }
         if deviceLockedLiterals.contains(where: { lower.contains($0) }) {
             return .deviceLocked(label: label, raw: raw)
+        }
+        // Checked before restoreIncompleteLiterals because the restore
+        // refusal text includes "Restore did not complete" — the code-1
+        // wrapper must be retried, not reported as a short restore.
+        if isDeviceNotReadyText(lower) {
+            return .deviceNotReady(label: label, raw: raw)
         }
         if deviceRejectionLiterals.contains(where: { lower.contains($0) }) {
             return .deviceRejected(label: label, raw: raw)

@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
-"""Reject credential dictionary dumps in source and the linked iOS archives."""
+"""Reject credential dictionary dumps in simpleidevice pairing sources and archives."""
 from pathlib import Path
 import argparse
 
 ROOT = Path(__file__).resolve().parent.parent
+SIMPLEIDEVICE = ROOT.parent / "simpleidevice"
 FORBIDDEN = b"Read dictionary for rppairingfile:"
-SAFE = b"Reading RemotePairing record (secret fields omitted)"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archives", action="store_true", help="also inspect rebuilt iOS archives")
+    parser.add_argument("--archives", action="store_true", help="also inspect the linked iOS archive")
     args = parser.parse_args()
-    paths = [ROOT / "Vendor/AirliftFFI/rust-core/vendor/idevice/src/remote_pairing/rp_pairing_file.rs"]
+    paths = [
+        SIMPLEIDEVICE / "src/sid_pairing.c",
+        SIMPLEIDEVICE / "src/sid_rppair.c",
+    ]
     if args.archives:
-        paths += [ROOT / "Vendor/AirliftFFI.xcframework/ios-arm64/libairlift_ffi.a"]
+        paths.append(SIMPLEIDEVICE / "src/.libs/libimobiledevice-1.0.a")
     for path in paths:
+        if not path.is_file():
+            raise SystemExit(f"FAIL: missing {path}")
         data = path.read_bytes()
-        if FORBIDDEN in data or SAFE not in data:
-            raise SystemExit(f"FAIL: old or unverified pairing logging in {path.relative_to(ROOT)}")
-        print(f"PASS: {path.relative_to(ROOT)}")
+        if FORBIDDEN in data:
+            raise SystemExit(f"FAIL: old pairing credential log found in {path}")
+        print(f"PASS: {path}")
 
 
 if __name__ == "__main__":

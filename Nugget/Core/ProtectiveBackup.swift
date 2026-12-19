@@ -47,7 +47,9 @@ enum ProtectiveBackup {
             // recovery instead of aborting.
             try await ChannelRecovery.retry(
                 label: "protective backup",
-                attempts: 3,
+                attempts: 18,
+                delaySeconds: 3,
+                maxDelaySeconds: 3,
                 diagnostics: { await Diagnostics.report() },
                 // Wipe ONLY on the first attempt.  The device decides what to
                 // upload, so wiping the manifest baseline makes every retry a

@@ -33,11 +33,10 @@ final class SkipSetupSettings: ObservableObject {
     /// a switch.
     ///
     /// What it costs, and it is a real cost, not a caveat to be filed: the files
-    /// only ride an apply that restores through a backup. The AirLift path
-    /// returns before the payload stage, so with skip setup on and no tweaks
-    /// ticked, a wallpapers-only run delivers no files at all — which
-    /// `GoldenNuggetEngine` reports as "nothing to apply" rather than passing for
-    /// a run that did something.
+    /// only ride an apply that restores through a backup. A path that returns
+    /// before the payload stage therefore delivers no files at all with skip setup
+    /// on and no tweaks ticked — which `GoldenNuggetEngine` reports as "nothing to
+    /// apply" rather than passing for a run that did something.
     ///
     /// As with any `@AppStorage` default, this only decides the value where
     /// there is no stored one. A device that had the switch off keeps it off.

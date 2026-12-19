@@ -26,6 +26,7 @@ enum ChannelRecovery {
         label: String,
         attempts: Int = 3,
         delaySeconds: UInt64 = 1,
+        maxDelaySeconds: UInt64 = 8,
         diagnostics: (() async -> String)? = nil,
         beforeAttempt: ((Int) async throws -> Void)? = nil,
         _ body: () async throws -> T
@@ -63,11 +64,13 @@ enum ChannelRecovery {
                         if let diagnostics { AppLog.write(await diagnostics()) }
                         throw error
                     }
-                    // Short first wait, then double.  A flat 3 s cost 12 s of
-                    // pure sleep over 5 attempts for nothing: the retry either
-                    // lands on a freshly authorized session immediately or not at
-                    // all.
-                    let delay = min(delaySeconds << UInt64(attempt - 1), 8)
+                    // Short first wait, then double, capped by the caller.  A
+                    // flat 3 s cost 12 s of pure sleep over 5 attempts for
+                    // nothing: the retry either lands on a freshly authorized
+                    // session immediately or not at all.  SpringBoard readiness
+                    // is the exception — see `runRestore`, which waits 3 s per
+                    // attempt like the reference.
+                    let delay = min(delaySeconds << UInt64(attempt - 1), maxDelaySeconds)
                     // The failure kind sets the floor; a failure that keeps
                     // recurring still escalates on top of it.
                     let level = min(max(floor.rawValue, attempt), RecoveryLevel.restartMuxer.rawValue)

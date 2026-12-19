@@ -3,7 +3,7 @@
 
 Usage: scripts/test-audit-regressions.py [--device <booted simulator UDID>]
 Device-only imports are removed in the generated build directory. The source
-bodies themselves are unchanged; only AFC/Airlift backends are doubled. This
+bodies themselves are unchanged; only device-transport backends are doubled. This
 never substitutes a successful fake pairing/restore for a hardware test.
 """
 from __future__ import annotations

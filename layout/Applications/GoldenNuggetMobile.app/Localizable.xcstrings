@@ -1159,94 +1159,6 @@
         }
       }
     },
-    "AirLift": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift"
-          }
-        }
-      }
-    },
-    "AirLift (AirTraffic)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift (AirTraffic)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift (AirTraffic)"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift (AirTraffic)"
-          }
-        }
-      }
-    },
-    "AirLift PosterBoard injection is deprecated. It still works, but Protective backup is the supported path; use it for new applies.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift PosterBoard injection is deprecated. It still works, but Protective backup is the supported path; use it for new applies."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift PosterBoard 注入已弃用。此方式仍可使用，目前受支持的方式为保护性备份。新的应用操作请使用保护性备份。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift PosterBoard 注入已棄用。此方式仍可使用，目前受支援的方式為保護性備份。新的套用操作請使用保護性備份。"
-          }
-        }
-      }
-    },
-    "AirLift needs a pairing record and none is stored. Import one on the home page.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift needs a pairing record and none is stored. Import one on the home page."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift 需要配对记录，目前未存储任何记录。请在首页导入。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AirLift 需要配對記錄，目前未儲存任何記錄。請在首頁匯入。"
-          }
-        }
-      }
-    },
     "AirPlay": {
       "localizations": {
         "en": {
@@ -2397,28 +2309,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "套用主題"
-          }
-        }
-      }
-    },
-    "Apply via AirLift": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply via AirLift"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过 AirLift 应用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "透過 AirLift 套用"
           }
         }
       }
@@ -30554,28 +30444,6 @@
         }
       }
     },
-    "The **Apply** button on the home page delivers the tweaks, and the wallpapers you picked go with them in one protective backup — it is a backup-mode run regardless of this page's setting. To apply the packs alone, with no backup, use **Apply via AirLift** above.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The **Apply** button on the home page delivers the tweaks, and the wallpapers you picked go with them in one protective backup — it is a backup-mode run regardless of this page's setting. To apply the packs alone, with no backup, use **Apply via AirLift** above."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "首页的**应用**按钮会将调整项与所选壁纸一同放入一次保护性备份中交付。无论本页如何设置，此操作都使用备份模式。若只想应用壁纸包且不创建备份，请使用上方的**通过 AirLift 应用**。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "首頁的**套用**按鈕會將調整項與所選背景圖片一同放入一次保護性備份中交付。無論本頁如何設定，此操作都使用備份模式。若只想套用背景圖片套件且不建立備份，請使用上方的**透過 AirLift 套用**。"
-          }
-        }
-      }
-    },
     "The Always-On screen may look different or use more battery.": {
       "comment": "Registry display text. Keep IDs, paths and stored values in the source language.",
       "localizations": {
@@ -31569,28 +31437,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "遠端索引讀取邏輯在 iOS 26.4 模擬器中會回應，所檢查的 iOS 27 二進位檔案中也存在相同邏輯。零售裝置的復原寫入、遠端搜尋結果與省電效果尚未驗證。啟用會寫入 false，停用會寫入 true，未使用會保留之前寫入的值。"
-          }
-        }
-      }
-    },
-    "The reset you have selected cannot be done over AirLift. Switch back to Protective backup to keep it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The reset you have selected cannot be done over AirLift. Switch back to Protective backup to keep it."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所选重置操作无法通过 AirLift 执行。如需保留此操作，请切回保护性备份。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "所選重設操作無法透過 AirLift 執行。如需保留此操作，請切回保護性備份。"
           }
         }
       }

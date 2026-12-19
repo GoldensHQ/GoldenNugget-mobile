@@ -19,9 +19,7 @@ import Foundation
 ///
 /// Protective backup is now the default. It costs a full backup and a reboot, but
 /// it is the supported path: it works on every device the rest of the app works
-/// on and is the only one that can do a store reset. A stored legacy `"airlift"`
-/// choice is read back as `.hotd0g` so an existing setting keeps working, but
-/// nothing new defaults to it.
+/// on and is the only one that can do a store reset.
 enum PosterBoardApplyMode: String, CaseIterable, Identifiable, Hashable {
     case backup
     case hotd0g
@@ -81,13 +79,10 @@ enum PosterBoardApplyModeSettings {
     ///
     /// A device that has never touched the picker has nothing stored, so the
     /// default is what such a device gets: `.backup`, the supported path. A
-    /// stored `.hotd0g` choice is still read back, and a legacy `"airlift"` value
-    /// saved by an older build maps to `.hotd0g`, so deprecation does not quietly
-    /// change an apply a user has already set up.
+    /// stored `.hotd0g` choice is still read back.
     static var current: PosterBoardApplyMode {
         get {
             guard let raw = UserDefaults.standard.string(forKey: key) else { return .backup }
-            if raw == "airlift" { return .hotd0g }
             return PosterBoardApplyMode(rawValue: raw) ?? .backup
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }

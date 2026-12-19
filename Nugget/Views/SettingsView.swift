@@ -150,7 +150,6 @@ struct SettingsView: View {
             contributorRow("MiniVoidyy", "Additional daemons", "https://github.com/MiniVoidyy")
             contributorRow("Snoolie", "AAR handling", "https://github.com/0xilis")
             contributorRow("mattisklein (Project Linwood)", "Siri AI eligibility archives", "https://github.com/mattisklein")
-            contributorRow("0xjohnnydev", "AirLift", "https://github.com/0xjohnnydev")
             contributorRow("Prognosticate-X", "iOS 27 status bar research", "https://github.com/Prognosticate-X/")
             NativeNote("The vendored copies carry local patches, listed with the reason for each in Vendor/patches/README.md. SideStore's minimuxer is © 2026 SideStore.")
         }
@@ -260,14 +259,8 @@ struct SettingsView: View {
     /// not a switch for working around a bug, it is part of what a run writes.
     private var applySection: some View {
         Section("Apply") {
-            Picker("Apply method", selection: Binding(
-                get: { ApplyMethodSettings.current },
-                set: { ApplyMethodSettings.current = $0 })) {
-                ForEach(ApplyMethod.allCases) { method in
-                    Text(method.title).tag(method)
-                }
-            }
-            Text(ApplyMethodSettings.current.summary)
+            LabeledContent("Apply method", value: ApplyMethod.backup.title)
+            Text(ApplyMethod.backup.summary)
                 .font(.footnote).foregroundStyle(.secondary)
             Toggle("Enable incompatible tweaks", isOn: $untestedTweaks)
                 .onChange(of: untestedTweaks) { _, _ in

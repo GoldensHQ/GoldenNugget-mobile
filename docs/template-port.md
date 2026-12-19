@@ -2,7 +2,7 @@
 
 > **Status: landed (2026-10-18).** `scripts/typecheck.sh` reports **0 errors, 0
 > warnings** in `Nugget/` (the one remaining diagnostic is the documented
-> `AirliftFFI` phantom). The compile and apply stages were **differentially
+> vendored-module phantom). The compile and apply stages were **differentially
 > tested against the reference**: 46 XML/globby cases and 38 end-to-end cases,
 > every field and every resulting file byte-identical or semantically identical
 > as noted below.

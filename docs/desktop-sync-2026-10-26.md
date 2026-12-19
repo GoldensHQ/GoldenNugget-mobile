@@ -23,5 +23,5 @@ decoding of Swift GN1 output.
 Release device build succeeds with `scripts/build-ipa.sh Release` using
 Xcode 26.6 / iOS 26.5 SDK, producing `build/GoldenNuggetMobile.ipa` (unsigned).
 
-Existing mobile Siri hardware policy, AirLift gates, transport and restore
+Existing mobile Siri hardware policy, direct-write gates, transport and restore
 behavior remain as documented in the previous synchronization.

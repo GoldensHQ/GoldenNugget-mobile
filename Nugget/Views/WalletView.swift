@@ -13,7 +13,7 @@ import UIKit
 /// Wallet card mockup (1.586:1) per card with its controls underneath, and the
 /// flash action in the toolbar. Cards are discovered by listing Passbook's
 /// mobile-owned `/var/mobile/Library/Passes/Cards` directory through Hotd0g —
-/// no AirLift tunnel, pairing record or live syslog stream is involved.
+/// no pairing record or live syslog stream is involved.
 struct WalletView: View {
     @State private var cards: [WalletCard] = []
     @State private var log: [String] = []

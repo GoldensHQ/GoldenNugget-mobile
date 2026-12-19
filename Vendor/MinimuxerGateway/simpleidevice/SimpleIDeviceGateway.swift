@@ -566,25 +566,34 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         hostName: String,
         hostModel: String,
         outPath: String,
+        hostAltIRK: Data? = nil,
         onReady: @escaping @Sendable (String, UInt16, [String: String]) -> Void,
         onPin: @escaping @Sendable (String) -> Void
     ) async throws -> PairedDeviceRecord {
         try await withFFIDispatch {
-            try self.verifyInitialized()
-            let pairing = try RemotePairingPairing.generate(hostname: hostName)
-            let actualPort = self.findFreePort()
-            let identifier = pairing.identifier
-            let txtRecords = [
-                "txtvers": "1",
-                "id": identifier,
-                "model": hostModel,
-                "name": hostName
-            ]
-            onReady(identifier, actualPort, txtRecords)
-            let result = try acceptPairableHost(name: hostName, model: hostModel, port: actualPort, onPin: onPin)
-            try result.pairing.write(to: outPath)
-            let resolved = try PairingFileParser.parse(content: String(data: result.pairing.toBytes(), encoding: .utf8)!)
-            return PairedDeviceRecord(name: hostName, model: hostModel, pairingFilePath: outPath, pairingFile: resolved)
+            // This runs before a pairing record exists, so do not require the
+            // gateway to have been started/initialised yet.
+            let result = try acceptPairableHost(
+                name: hostName,
+                model: hostModel,
+                port: 0,
+                pairingPath: outPath,
+                hostAltIRK: hostAltIRK,
+                onReady: { ready in
+                    onReady(ready.serviceIdentifier, ready.port, ready.txt)
+                },
+                onPin: onPin
+            )
+            let bytes = try result.pairing.toBytes()
+            guard let content = String(data: bytes, encoding: .utf8) else {
+                throw DeviceGatewayError(.invalidPairingFile, reason: "pairing file is not UTF-8")
+            }
+            let resolved = try PairingFileParser.parse(content: content)
+            let peerName = result.peer?.name ?? hostName
+            let peerModel = result.peer?.model ?? hostModel
+            return PairedDeviceRecord(name: peerName, model: peerModel,
+                                      pairingFilePath: outPath, pairingFile: resolved,
+                                      hostAltIRK: result.hostAltIRK)
         }
     }
 
@@ -1036,9 +1045,18 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
             do {
                 try Backup2.run(options: options)
             } catch {
-                let code = self.deviceErrorCode(from: error)
-                if let code {
-                    throw DeviceGatewayError(.serviceError, reason: "Restore did not complete: device error code \(code)")
+                if let details = self.deviceErrorDetails(from: error) {
+                    let fallback = details.code == 1
+                        ? "the device closed the session before confirming the restore (no final status message)"
+                        : "the device refused the restore without a description"
+                    delegateLog?("device refused the restore: MBErrorDomain/\(details.code) — \(details.description ?? fallback)")
+                    let refusal = Self.userFacingRefusal(code: details.code,
+                                                         description: details.description,
+                                                         fallback: fallback)
+                    if details.code == 105 || details.code == 205 || details.code == 211 {
+                        throw DeviceGatewayError(.deviceRefusal, reason: refusal)
+                    }
+                    throw DeviceGatewayError(.serviceError, reason: "Restore did not complete: \(refusal)")
                 }
                 throw DeviceGatewayError(.serviceError, reason: "Restore failed, error: \(error)")
             }
@@ -1136,10 +1154,17 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
             do {
                 try Backup2.run(options: options)
             } catch {
-                let code = self.deviceErrorCode(from: error)
-                if let code {
-                    let refusal = "MBErrorDomain/\(code) — backup failed (device error code \(code))"
-                    delegateLog?("device refused the backup: \(refusal)")
+                if let details = self.deviceErrorDetails(from: error) {
+                    let fallback = details.code == 1
+                        ? "the device closed the session before confirming the backup (no final status message)"
+                        : "the device refused the backup without a description"
+                    delegateLog?("device refused the backup: MBErrorDomain/\(details.code) — \(details.description ?? fallback)")
+                    let refusal = Self.userFacingRefusal(code: details.code,
+                                                         description: details.description,
+                                                         fallback: fallback)
+                    if details.code == 105 || details.code == 205 || details.code == 211 {
+                        throw DeviceGatewayError(.deviceRefusal, reason: refusal)
+                    }
                     throw DeviceGatewayError(.serviceError, reason: "The device refused the backup: \(refusal)")
                 }
                 throw DeviceGatewayError(.serviceError, reason: "Backup failed, error: \(error)")
@@ -1254,14 +1279,26 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         return port > 0 ? UInt16(port) : 49152
     }
 
-    private func deviceErrorCode(from error: Error) -> Int? {
+    /// Pulls the device error code and its own `ErrorDescription` out of the
+    /// simpleidevice message, which is formatted as
+    /// `... (device error code N): <device text>` when the device named one.
+    /// The description used to be discarded here, so every refusal surfaced as
+    /// a bare `MBErrorDomain/N`; code 1 in particular hides both "SpringBoard
+    /// is not ready for a restore" and "the session ended without a final
+    /// status message".
+    private func deviceErrorDetails(from error: Error) -> (code: Int, description: String?)? {
         let text = String(describing: error)
-        if let range = text.range(of: "device error code ", options: .caseInsensitive) {
-            let tail = text[range.upperBound...]
-            let digits = tail.prefix { $0.isNumber }
-            if let code = Int(digits) { return code }
+        guard let range = text.range(of: "device error code ", options: .caseInsensitive) else {
+            return nil
         }
-        return nil
+        let tail = text[range.upperBound...]
+        let digits = tail.prefix { $0.isNumber }
+        guard let code = Int(digits) else { return nil }
+        var rest = tail.dropFirst(digits.count)
+        if rest.first == ")" { rest = rest.dropFirst() }
+        rest = rest.drop(while: { $0 == " " || $0 == ":" || $0 == "\n" || $0 == "\t" })
+        let description = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (code, description.isEmpty ? nil : description)
     }
 
     private func afcDate(fromRaw raw: Int64) -> Date? {
@@ -1290,24 +1327,22 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         let description = (response["ErrorDescription"] as? String)
             ?? (response["Error"] as? String)
             ?? "the device gave no description"
-        if code == 105 {
-            if selective {
-                return "MBErrorDomain/105 — the device's planned upload does not fit the "
-                    + "volume even by its total capacity. A selective run reports the volume's "
-                    + "capacity, not its free bytes (the keep-filter drains almost all of the "
-                    + "plan), so this is not the usual 'free up space in the app's container' "
-                    + "case: the plan is as large as the volume itself, or this run did not "
-                    + "install its keep-filter. Backup root \(backupRoot). Device text: "
-                    + description
-            }
-            return "MBErrorDomain/105 — not enough free space for the backup it planned. "
-                + "The backup root \(backupRoot) is on the same volume as the device's own data, "
-                + "and the device needs its whole planned upload plus 128 MiB free before it will "
-                + "start (it asks the host to purge, then refuses when nothing was reclaimed). "
-                + "Free space in this app's container — the Rust log sink, an abandoned AFC media "
-                + "pull, or an old backup root — and try again. Device text: \(description)"
+        return Self.userFacingRefusal(code: code, description: description,
+                                      fallback: "the device gave no description")
+    }
+
+    /// Short operator-facing message for a device refusal.  The raw
+    /// `MBErrorDomain/<code>` text stays in the log; 105, 205 and 211 get the
+    /// action the user can actually take.
+    private static func userFacingRefusal(code: Int, description: String?, fallback: String) -> String {
+        switch code {
+        case 105:
+            return "Not enough space"
+        case 205, 211:
+            return "Disable Find My and try again"
+        default:
+            return "MBErrorDomain/\(code) — \(description ?? fallback)"
         }
-        return "MBErrorDomain/\(code) — \(description)"
     }
 }
 

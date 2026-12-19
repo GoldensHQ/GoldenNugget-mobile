@@ -228,9 +228,9 @@ enum WalletEngine {
 
     /// List the cards Passbook already has on this device through Hotd0g.
     ///
-    /// The old AirLift path streamed Passbook's syslog and watched for a card
-    /// identifier to be logged, because an NFC card in the reader was the only
-    /// source it had. Hotd0g can read mobile-owned Library files directly, so the
+    /// Passbook's syslog used to be streamed to watch for a card identifier to be
+    /// logged, because an NFC card in the reader was the only source it had.
+    /// Hotd0g can read mobile-owned Library files directly, so the
     /// installed cards are already present as directories in
     /// `/var/mobile/Library/Passes/Cards` — `<id>.pkpass`, plus the matching
     /// `<id>.cache`/`<id>.pkcache`. Listing that directory is deterministic and

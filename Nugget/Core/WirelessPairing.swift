@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import Minimuxer
+import DeviceGatewayAPI
 
 /// On-device wireless pairing (iOS 27 RemotePairing), as an observable service
 /// rather than as page state.
@@ -12,27 +13,27 @@ import Minimuxer
 /// `_remotepairing-pairable-host._tcp` service, the device's RemotePairing daemon
 /// discovers it, and the two complete a host/device pairing on the phone.
 ///
-/// ## Why this drives AirliftFFI, not Minimuxer's `wirelessPair`
+/// ## Why this drives simpleidevice's pairable-host responder
 ///
-/// The vendored Minimuxer carries a whole `WirelessPairAPI` for this, but its
-/// two halves never met: the Rust side (`pairable_host_accept`) self-advertises
-/// through `mdns_sd`, which iOS blocks for a normal app because it needs a
-/// multicast entitlement; and the Swift side publishes a `NetService` whose TXT
-/// is hand-written as `txtvers/id/model/name` (`SimpleIDeviceGateway.swift:2208`),
+/// The vendored Minimuxer's old `WirelessPairAPI` had two halves that never
+/// met: the Rust side self-advertised through `mdns_sd`, which iOS blocks for a
+/// normal app because it needs a multicast entitlement; and the Swift side
+/// published a `NetService` whose TXT was hand-written as `txtvers/id/model/name`,
 /// missing the `authTag`, `flags`, `ver` and `minVer` keys the daemon matches
-/// on.  A service the daemon cannot recognise never becomes a "pair" row, which
-/// is exactly what the device showed.
+/// on.  A service the daemon cannot recognise never becomes a "pair" row.
 ///
-/// `AirliftFFI`'s `al_pairing_run_host` is AirCard-iOS's proven fix for the same
-/// problem: Rust binds the listener and hands back the **full** TXT records
-/// (`PairableHostInfo::mdns_txt_records`), and the app publishes *that* with
-/// `NetService` — which goes through mDNSResponder and needs no entitlement.
-/// See `AirliftPairing` for the binding.
+/// simpleidevice now implements the same responder contract in its
+/// `sid_pairable_host_accept_with_options` API: it binds the listener, reports
+/// the stable service identifier, bound port and **full** TXT records
+/// (`name`, `identifier`, `authTag`, `model`, `flags=1`, `ver=26`, `minVer=17`)
+/// through the ready callback, reuses the host key pair and altIRK across runs,
+/// and writes the paired record on success.  This object publishes that record
+/// with `NetService`, which goes through mDNSResponder and needs no entitlement.
 ///
 /// The object owns the two callbacks — the service becoming ready and the PIN —
 /// and the completion, and publishes them for the home page's Connection
 /// section.  It deliberately does **not** import or adopt the generated record
-/// itself: the file lands at `AppPaths.pairingFile` through the library, and the
+/// itself: the file lands at `AppPaths.pairingFile` through the gateway, and the
 /// page hands it to `loadPairingFile`, so the ordinary validate → write →
 /// read-back → claim contract stays the one path a record enters the app by.
 final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
@@ -69,16 +70,16 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     /// pairing UI can name that exact row instead of repeating the literal.
     static var displayName: String { hostName }
 
-    /// Where the altIRK from the last successful run is kept.  `al_pairing_run_host`
-    /// accepts it back so the host keeps the same trusted identity across runs;
-    /// without it every run is a brand-new host to the device.
+    /// Where the altIRK from the last successful run is kept.  The pairable-host
+    /// API accepts it back so the host keeps the same trusted identity across
+    /// runs; without it every run is a brand-new host to the device.
     private static let hostAltIRKKey = "com.awesomenull.goldennugget.wirelessPair.hostAltIRK"
 
     /// The Bonjour advertiser.  Held for as long as the run is advertising; the
     /// page only ever talks to this object.
     private var netService: NetService?
 
-    /// Bumped on every start/cancel.  The Rust accept call has no cancellation
+    /// Bumped on every start/cancel.  The accept call has no cancellation
     /// (see `cancel`), so a callback from a superseded run is dropped by
     /// comparing against this rather than by trying to stop it.
     private var generation = 0
@@ -137,8 +138,9 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
         generation += 1
         let runGeneration = generation
         let savedAltIRK = UserDefaults.standard.string(forKey: Self.hostAltIRKKey)
-        // Rust cannot cancel its accept/handshake. Give every run its own file
-        // so a superseded run cannot overwrite the currently trusted record.
+            .flatMap(Self.data(fromHex:))
+        // simpleidevice's accept call cannot be cancelled. Give every run its
+        // own file so a superseded run cannot overwrite the trusted record.
         let stage = FileManager.default.temporaryDirectory
             .appendingPathComponent("pairing-\(UUID().uuidString)", isDirectory: true)
         let stagedRecord = stage.appendingPathComponent("pairingfile.mobiledevicepairing")
@@ -158,20 +160,20 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
             + "record → \(AppPaths.pairingFile.lastPathComponent)")
         beginBackgroundTask()
 
-        // DispatchQueue, not Task.detached: `al_pairing_run_host` blocks a whole
-        // thread until the device connects, and parking a cooperative-pool
-        // thread would starve Swift concurrency for as long as that takes.
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result: Result<AirliftPairing.Paired, Swift.Error>
+        // The gateway dispatches the blocking simpleidevice accept call onto
+        // GCD, so a Swift task awaits it without parking a cooperative thread.
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let result: Result<PairedDeviceRecord, Swift.Error>
             do {
-                result = .success(try AirliftPairing.run(
-                    name: Self.hostName,
-                    model: MinimuxerConstants.defaultHostModel,
+                let paired = try await Minimuxer.shared().gateway.startWirelessPair(
+                    hostName: Self.hostName,
+                    hostModel: MinimuxerConstants.defaultHostModel,
                     outPath: outPath,
-                    hostAltIRKHex: savedAltIRK,
-                    onReady: { [weak self] ready in
+                    hostAltIRK: savedAltIRK,
+                    onReady: { [weak self] serviceID, readyPort, txt in
                         DispatchQueue.main.async {
-                            self?.advertise(ready, generation: runGeneration)
+                            self?.advertise(serviceID: serviceID, port: readyPort,
+                                            txt: txt, generation: runGeneration)
                         }
                     },
                     onPin: { [weak self] pin in
@@ -179,7 +181,8 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
                             self?.show(pin: pin, generation: runGeneration)
                         }
                     }
-                ))
+                )
+                result = .success(paired)
             } catch {
                 result = .failure(error)
             }
@@ -190,21 +193,22 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
         }
     }
 
-    /// Publish the Bonjour record Rust computed.  Main thread.
-    private func advertise(_ ready: AirliftPairing.Ready, generation runGeneration: Int) {
+    /// Publish the Bonjour record simpleidevice computed.  Main thread.
+    private func advertise(serviceID: String, port readyPort: UInt16,
+                           txt records: [String: String], generation runGeneration: Int) {
         guard runGeneration == generation else { return }
-        serviceName = ready.serviceID
-        port = Int(ready.port)
+        serviceName = serviceID
+        port = Int(readyPort)
         stopAdvertising()
 
         let service = NetService(
             domain: MinimuxerConstants.defaultAdDomain,
             type: MinimuxerConstants.remotePairingPairableHostServiceType,
-            name: ready.serviceID,
-            port: Int32(ready.port)
+            name: serviceID,
+            port: Int32(readyPort)
         )
         var txt: [String: Data] = [:]
-        for (key, value) in ready.txt {
+        for (key, value) in records {
             txt[key] = Data(value.utf8)
         }
         service.setTXTRecord(NetService.data(fromTXTRecord: txt))
@@ -212,8 +216,8 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
         service.publish()
         netService = service
 
-        GoldenNuggetEngine.shared.log("wireless pair: published \(ready.serviceID) on port \(ready.port) "
-            + "with TXT keys [\(ready.txt.keys.sorted().joined(separator: ", "))] — waiting for the device to connect")
+        GoldenNuggetEngine.shared.log("wireless pair: published \(serviceID) on port \(readyPort) "
+            + "with TXT keys [\(records.keys.sorted().joined(separator: ", "))] — waiting for the device to connect")
     }
 
     /// Show the PIN the guest must confirm.  Main thread.
@@ -224,7 +228,7 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
     }
 
     /// Handle the run's terminal result.  Main thread.
-    private func finish(_ result: Result<AirliftPairing.Paired, Swift.Error>, generation runGeneration: Int) {
+    private func finish(_ result: Result<PairedDeviceRecord, Swift.Error>, generation runGeneration: Int) {
         guard runGeneration == generation else { return }
         stopAdvertising()
         endBackgroundTask()
@@ -239,13 +243,13 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
                 GoldenNuggetEngine.shared.log("wireless pair: could not save record — \(error.localizedDescription)")
                 return
             }
-            if !paired.hostAltIRKHex.isEmpty {
-                UserDefaults.standard.set(paired.hostAltIRKHex, forKey: Self.hostAltIRKKey)
+            if let hostAltIRK = paired.hostAltIRK, hostAltIRK.count == 16 {
+                UserDefaults.standard.set(Self.hexString(from: hostAltIRK), forKey: Self.hostAltIRKKey)
             }
             phase = .paired
             generatedRecordPath = AppPaths.pairingFile.path(percentEncoded: false)
-            GoldenNuggetEngine.shared.log("wireless pair: completed — \(paired.deviceName) "
-                + "(\(paired.deviceModel)) → \(paired.pairingFilePath)")
+            GoldenNuggetEngine.shared.log("wireless pair: completed — \(paired.name) "
+                + "(\(paired.model)) → \(paired.pairingFilePath)")
         case .failure(let error):
             phase = .failed(error.localizedDescription)
             GoldenNuggetEngine.shared.log("wireless pair failed: \(error.localizedDescription)")
@@ -256,7 +260,7 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
 
     /// Stop an in-flight advertisement and drop back to idle.
     ///
-    /// `al_pairing_run_host` has no cancel token, so the blocked Rust thread
+    /// simpleidevice's accept call has no cancel token, so the blocked thread
     /// stays parked until a device connects; this stops the advertisement (so it
     /// cannot be discovered) and bumps `generation` so any late callback or
     /// completion from that run is ignored.
@@ -290,6 +294,25 @@ final class WirelessPairing: NSObject, ObservableObject, NetServiceDelegate {
             service.stop()
             netService = nil
         }
+    }
+
+    // MARK: - Hex helpers
+
+    private static func hexString(from data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func data(fromHex hex: String) -> Data? {
+        guard hex.count == 32 else { return nil }
+        var data = Data(capacity: 16)
+        var index = hex.startIndex
+        for _ in 0..<16 {
+            let next = hex.index(index, offsetBy: 2)
+            guard let byte = UInt8(hex[index..<next], radix: 16) else { return nil }
+            data.append(byte)
+            index = next
+        }
+        return data
     }
 
     // MARK: - NetServiceDelegate

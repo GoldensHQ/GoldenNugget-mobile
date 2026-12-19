@@ -115,7 +115,7 @@ Want to see your name here? Open [Pull Request](https://github.com/GoldensHQ/Gol
 
 ## Requirements to build:
 Xcode 26+ or xtool with iOS 26+ SDK\
-Rust (minimuxer, NeoSpring and airlift)\
+Rust (minimuxer and NeoSpring)\
 Swift 6+ (Untested with older, may work)
 macOS 15.6 Sequoia+ or Ubuntu 22.04+
 
@@ -136,7 +136,6 @@ See [rule format and behavior](docs/hotload-and-updates.md).
 - [@mak5er](https://github.com/mak5er): AirCard developer.
 - [NeoSpring](https://github.com/rooootdev/neospring): Swift implementation by **[@skadz108](https://github.com/skadz108)** and **[@rooootdev](https://github.com/rooootdev)**, and **[@neonmodder123](https://github.com/neonmodder123)** for the WebKit GPU process respring technique.
 - [LeminLimez] for creating Nugget.
-- [0xjonhnnydev] for [AirLift]
 - [iTechExpert][iTechExpertTwitter] for various Springboard/Internal Options
 - [Mikasa-san][Mikasa-sanGitHub] for [Quiet Daemon][QuietDaemonGitHub]
 - [MiniVoidyy](https://github.com/MiniVoidyy) for additional system and analytics daemon lists.
@@ -181,6 +180,4 @@ See [rule format and behavior](docs/hotload-and-updates.md).
 [HuyTwitter]: https://x.com/Little_34306
 [iTechExpertTwitter]: https://twitter.com/iTechExpert21
 [server]: https://discord.gg/Rm6r4zeE3y
-[0xjonhnnydev]: https://github.com/0xjohnnydev
 [awesomenull]: https://github.com/awesomenull-dev
-[AirLift]: https://github.com/0xjohnnydev/airlift

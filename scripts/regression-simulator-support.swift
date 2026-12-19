@@ -98,9 +98,30 @@ final class SimpleIDeviceGateway {
     func afcWrite(path: String, data: Data) async throws { writes.append(path); files[path] = data }
 }
 
+struct PairedDeviceRecord {
+    let name: String
+    let model: String
+    let pairingFilePath: String
+    let hostAltIRK: Data?
+}
+
+final class WirelessPairGatewayDouble {
+    func startWirelessPair(
+        hostName: String,
+        hostModel: String,
+        outPath: String,
+        hostAltIRK: Data?,
+        onReady: @escaping @Sendable (String, UInt16, [String: String]) -> Void,
+        onPin: @escaping @Sendable (String) -> Void
+    ) async throws -> PairedDeviceRecord {
+        throw GoldenNuggetError("No RemotePairing device in simulator tests")
+    }
+}
+
 final class Minimuxer {
     static let instance = Minimuxer()
     static func shared() -> Minimuxer { instance }
+    let gateway = WirelessPairGatewayDouble()
     var simpleIDeviceGateway: SimpleIDeviceGateway? = SimpleIDeviceGateway()
 }
 
@@ -119,22 +140,6 @@ enum Hotd0g {
         attempts += 1
         if attempts > successesAllowed { throw GoldenNuggetError("Injected Hotd0g write failure") }
         return 1
-    }
-}
-
-enum AirliftPairing {
-    struct Ready { let serviceID: String; let port: UInt16; let txt: [String: String] }
-    struct Paired {
-        let deviceName: String
-        let deviceModel: String
-        let deviceUDID: String
-        let pairingFilePath: String
-        let hostAltIRKHex: String
-    }
-    static func run(name: String, model: String, outPath: String, hostAltIRKHex: String?,
-                    onReady: @escaping (Ready) -> Void,
-                    onPin: @escaping (String) -> Void) throws -> Paired {
-        throw GoldenNuggetError("No RemotePairing device in simulator tests")
     }
 }
 
