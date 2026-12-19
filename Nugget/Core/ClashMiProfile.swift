@@ -7,6 +7,10 @@ import Foundation
 enum ClashMiProfile {
     static let fileName = "GoldenNugget-Loopback.yaml"
 
+    /// Public raw link to the profile stored in this repository. The setup
+    /// guide copies it so the user can add it in Clash Mi as a remote profile.
+    static let rawURL = URL(string: "https://raw.githubusercontent.com/GoldensHQ/GoldenNugget-mobile/refs/heads/main/GoldenNugget-Loopback.yaml")!
+
     static func fileURL() -> URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(fileName)

@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// The one-time setup guide: put a loopback VPN tunnel up, put a pairing record
 /// in place, then let the user in.
@@ -33,10 +32,8 @@ struct FirstRunView: View {
     /// Whether a usable pairing record is in place.
     @State private var pairingReady = PairingRecord.onDisk() != nil
     @State private var showPairingImporter = false
-    @State private var showProfileExporter = false
-    @State private var profileDocument = ClashMiProfileDocument()
     @State private var errorText: String?
-    @State private var savedProfileName: String?
+    @State private var profileCopied = false
     /// The slide number, swiped by the user or animated to by a step-card tap.
     @State private var page = 0
     /// The last slide's index; `Finish` and `Skip` live below it.
@@ -127,14 +124,6 @@ struct FirstRunView: View {
             switch result {
             case .success(let url):
                 importRecord(from: url)
-            case .failure(let error):
-                errorText = error.localizedDescription
-            }
-        }
-        .fileExporter(isPresented: $showProfileExporter, document: profileDocument, contentType: .plainText, defaultFilename: ClashMiProfile.fileName) { result in
-            switch result {
-            case .success(let url):
-                savedProfileName = url.lastPathComponent
             case .failure(let error):
                 errorText = error.localizedDescription
             }
@@ -268,18 +257,18 @@ struct FirstRunView: View {
         SlideLayout(
             art: { FirstRunTunnelArt(ready: tunnel.isReady, active: page == 1) },
             title: "1 · Tunnel",
-            subtitle: "Install Clash Mi, save the profile below to Files and select it, and leave it on — every connection needs it.")
+            subtitle: "Install Clash Mi, copy the profile link below and add it in Clash Mi, and leave it on — every connection needs it.")
         {
             VStack(alignment: .leading, spacing: 12) {
                 statusPill(done: tunnel.isReady, working: tunnel == .peerUnreachable,
                            text: tunnel.shortText)
-                NativeNote("Save the full profile to Files, then select it in Clash Mi (My Profiles → Import File).")
+                NativeNote("Copy the profile link, then add it in Clash Mi (My Profiles → Import from URL).")
                 HStack(spacing: 10) {
                     Button {
-                        profileDocument = ClashMiProfileDocument()
-                        showProfileExporter = true
+                        UIPasteboard.general.string = ClashMiProfile.rawURL.absoluteString
+                        profileCopied = true
                     } label: {
-                        Label("Save profile to Files", systemImage: "square.and.arrow.down")
+                        Label("Copy profile link", systemImage: "doc.on.doc")
                     }
                     .buttonStyle(.bordered)
                     Button {
@@ -289,8 +278,8 @@ struct FirstRunView: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                if let savedProfileName {
-                    NativeNote("Saved \(savedProfileName) to Files — select it in Clash Mi.")
+                if profileCopied {
+                    NativeNote("Link copied — add it in Clash Mi: My Profiles → Import from URL.")
                 }
                 if tunnel == .interfaceMissing {
                     NativeNote(String(localized: "No tunnel interface found — connect Clash Mi (or another loopback VPN) and try again."))
@@ -642,26 +631,3 @@ private struct FirstRunBackground: View {
     }
 }
 
-// MARK: - Clash Mi profile document for the save picker
-
-private struct ClashMiProfileDocument: FileDocument {
-    static var readableContentTypes: [UTType] { [.plainText] }
-
-    var text: String
-
-    init(text: String = ClashMiProfile.content()) {
-        self.text = text
-    }
-
-    init(configuration: ReadConfiguration) throws {
-        if let data = configuration.file.regularFileContents {
-            text = String(data: data, encoding: .utf8) ?? ""
-        } else {
-            text = ""
-        }
-    }
-
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: Data(text.utf8))
-    }
-}
