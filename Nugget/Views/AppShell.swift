@@ -60,6 +60,7 @@ enum AppDestination: String, CaseIterable, Identifiable, Hashable {
     case statusBar
     case wallet
     case passcode
+    case iconThemes
     case media
     case files
     case settings
@@ -71,6 +72,7 @@ enum AppDestination: String, CaseIterable, Identifiable, Hashable {
         case .posterBoard, .wallpaperDownloads: return policy.hiddenFeatures["PosterBoard"] == nil
         case .templates: return policy.hiddenFeatures["Templates"] == nil
         case .statusBar: return policy.hiddenFeatures["Status Bar"] == nil
+        case .iconThemes: return policy.hiddenFeatures["Icon Themes"] == nil
         case .tweaks: return !["Liquid Glass", "Springboard", "Internal"].allSatisfy { policy.hiddenFeatures[$0] != nil }
         default: return true
         }
@@ -131,6 +133,7 @@ enum AppDestination: String, CaseIterable, Identifiable, Hashable {
         case .statusBar: "Status Bar"
         case .wallet: "Wallet"
         case .passcode: "Passcode"
+        case .iconThemes: "Icon Themes"
         case .media: "Media"
         case .files: "Files"
         case .settings: "Settings"
@@ -149,6 +152,7 @@ enum AppDestination: String, CaseIterable, Identifiable, Hashable {
         case .statusBar: "antenna.radiowaves.left.and.right"
         case .wallet: "creditcard.fill"
         case .passcode: "lock.rectangle"
+        case .iconThemes: "app.badge"
         case .media: "photo.on.rectangle"
         case .files: "folder"
         case .settings: "gearshape"
@@ -430,6 +434,8 @@ struct RootView: View {
                 WalletView()
             case .passcode:
                 PasscodeThemeView()
+            case .iconThemes:
+                IconThemesView()
             case .media:
                 MediaView()
             case .files:
@@ -492,7 +498,7 @@ private struct MoreView: View {
     /// The sections in display order, with the pages that belong to each.
     private static let sections: [(title: String, pages: [AppDestination])] = [
         ("Library", [.presets, .community, .templates]),
-        ("Personalize", [.wallet, .passcode]),
+        ("Personalize", [.wallet, .passcode, .iconThemes]),
         ("Device", [.media, .files]),
         ("App", [.settings]),
     ]

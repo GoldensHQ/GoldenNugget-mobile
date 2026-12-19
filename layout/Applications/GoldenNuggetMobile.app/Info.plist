@@ -35,7 +35,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>10.0</string>
+	<string>10.1</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
 		<string>iPhoneOS</string>
@@ -63,6 +63,8 @@
 	<string>GoldenNugget restores your backed-up photos and videos into the photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>GoldenNugget backs up your photos and videos into this app's container so they can be restored after a reset.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

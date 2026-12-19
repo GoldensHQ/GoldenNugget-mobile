@@ -250,7 +250,8 @@ struct PresetManagerView: View {
                                           selection: selection,
                                           deviceModel: identity.productType,
                                           iosVersion: identity.version,
-                                          description: newDescription)
+                                          description: newDescription,
+                                          iconThemes: IconThemesStore.shared.themes.map(\.dictionary))
         guard ok else {
             setMessage("Failed to save the preset.", .error)
             return
@@ -344,7 +345,8 @@ struct PresetManagerView: View {
         var report = GoldenNuggetPresetImport.apply(preset, to: &mutable,
                                                     deviceVersion: identity.version,
                                                     isIPhone: identity.isIPhone, deviceModel: identity.productType,
-                                                    hiddenTweakIDs: HotLoadService.shared.currentPolicy.hiddenTweakIDs)
+                                                    hiddenTweakIDs: HotLoadService.shared.currentPolicy.hiddenTweakIDs,
+                                                    iconThemes: { try IconThemesStore.shared.applyPreset(themes: $0) })
         selection = mutable
         if preset.entries.contains(where: { $0.id == "Templates" }) {
             report.skippedUnported.removeAll { $0.id == "Templates" }

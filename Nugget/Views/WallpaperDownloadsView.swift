@@ -5,10 +5,16 @@ import SwiftUI
 /// The desktop build puts this in a dialog behind a button on the PosterBoard
 /// page (`gui/dialogs/wallpaper_downloader.py`): a source dropdown, a category
 /// dropdown, a search box and a grid of cards, and clicking a card downloads the
-/// `.tendies` and imports it into PosterBoard immediately.  Every one of those
-/// steps is here; the only difference is that a phone gets a page, because a
-/// dialog over a navigation stack on a 6.1" screen is a sheet with a grid in it
-/// and no way to keep the search box in view while scrolling.
+/// `.tendies` and imports it into PosterBoard immediately.
+///
+/// A phone gets one wallpaper at a time instead of a grid: the card is the whole
+/// page, a wallpaper shown whole over a blurred copy of itself, and a glass bar
+/// at the bottom carries the name, the author and the download button. Swiping
+/// up moves to the next entry. A grid of 108-point thumbnails made the
+/// wallpapers themselves unreadable — the interesting part of a wallpaper is
+/// what it looks like at full size — and the reference's tap-a-card-to-download
+/// becomes an explicit button, because a card that is also the page should not
+/// download something by accident while the user is just paging through.
 ///
 /// What it does *not* do is deliver anything to the phone.  A download lands in
 /// this app's container as an imported pack and appears on the PosterBoard page;
@@ -47,8 +53,14 @@ struct WallpaperDownloadsView: View {
     /// The device's iOS version, read once on appear for the same gate. Passed in
     /// nowhere else: this page only asks, and the apply decides.
     @State private var deviceVersion = ""
+    /// Whether the sheet with the explanatory notes and the run log is up.
+    ///
+    /// They used to trail the grid in the page's own scroll view. The card is the
+    /// page now, so they live behind the toolbar's info button instead of under a
+    /// full-screen pager.
+    @State private var showingAbout = false
 
-    /// What the grid shows: the catalog, filtered.
+    /// What the pager shows: the catalog, filtered.
     ///
     /// The reference's `_apply_search`, verbatim in behaviour — a substring match
     /// against the name **or** the author, case-insensitively, and an empty box
@@ -62,30 +74,31 @@ struct WallpaperDownloadsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                controlsCard
-                statusCard
-                if error != nil { errorCard }
-                if visible.isEmpty && !loading {
-                    if wallpapers.isEmpty {
-                        NativeNote("No wallpapers found. The catalogs are community-run and one of them may be down — the other source is still listed above.")
-                    } else {
-                        NativeNote(String(localized: "Nothing matches “\(search.trimmingCharacters(in: .whitespacesAndNewlines))”."))
-                    }
-                } else {
-                    grid
-                }
-                notesCard
-                RunLogCard()
+        VStack(alignment: .leading, spacing: 10) {
+            controlsCard
+            statusCard
+            if error != nil { errorCard }
+            if visible.isEmpty {
+                emptyState
+            } else {
+                pager
             }
-            .padding(.vertical)
-            .padding(.horizontal, 16)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Download Wallpapers")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showingAbout = true
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .accessibilityLabel("About and log")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     reload()
@@ -96,6 +109,7 @@ struct WallpaperDownloadsView: View {
                 .disabled(loading || importing != nil)
             }
         }
+        .sheet(isPresented: $showingAbout) { aboutSheet }
         // Reloading on the pair, not on either alone: "All" ignores the category
         // and a single Cowabunga request carries it, so `(source, category)` is
         // the smallest id that can actually change the answer.
@@ -112,57 +126,83 @@ struct WallpaperDownloadsView: View {
 
     // MARK: - Controls
 
+    /// The reference's two dropdowns and its search box, in one row.
+    ///
+    /// The dropdowns are a `Menu` rather than two segmented pickers: the card is
+    /// the page, every point the controls take comes off the wallpaper, and a
+    /// menu row is one line where two segmented rows were two. It is also what
+    /// the reference actually is — dropdowns, not segments.
     private var controlsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        HStack(spacing: 8) {
+            filterMenu
+            searchField
+            if loading || importing != nil {
+                ProgressView()
+            }
+        }
+        .padding(10)
+        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var filterMenu: some View {
+        Menu {
             Picker("Source", selection: $source) {
                 ForEach(WallpaperSource.allCases) { source in
                     Text(source.label).tag(source)
                 }
             }
-            .pickerStyle(.segmented)
-
-            // Shown only for Cowabunga, which is the only source that publishes
+            // Only for Cowabunga, which is the only source that publishes
             // per-category catalogs. The reference keeps the dropdown on screen
-            // and disables it; a disabled segmented control on a phone is a row
-            // of dead pixels, so it is hidden instead.
+            // and disables it; a menu cannot show a disabled section usefully,
+            // so it is left out instead.
             if !source.categories.isEmpty {
                 Picker("Category", selection: $category) {
                     ForEach(source.categories) { category in
                         Text(category.label).tag(category)
                     }
                 }
-                .pickerStyle(.segmented)
             }
-
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search name or author", text: $search)
-                    .textFieldStyle(.plain)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .nativeKeyboardDone()
-                if !search.isEmpty {
-                    Button {
-                        search = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search")
-                }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "line.3.horizontal.decrease")
+                Text(filterTitle).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }
+            .font(.subheadline)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 10))
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+        }
+        .accessibilityLabel("Catalog source")
+    }
 
-            if loading || importing != nil {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
+    /// What the menu's chip reads: the source, and the category when it matters.
+    private var filterTitle: String {
+        source.categories.isEmpty ? source.label : "\(source.label) · \(category.label)"
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search name or author", text: $search)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .nativeKeyboardDone()
+            if !search.isEmpty {
+                Button {
+                    search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
             }
         }
-        .padding(14)
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
     }
 
     private var statusCard: some View {
@@ -190,35 +230,75 @@ struct WallpaperDownloadsView: View {
         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    // MARK: - Grid
-
-    private var grid: some View {
-        // Three columns on a phone rather than the reference's two: with the
-        // preview now the wallpaper's own shape instead of a squat 150×200 box,
-        // two columns means two wallpapers per screenful and a 100-entry catalog
-        // takes a very long scroll. 108 is what three columns actually fit on the
-        // narrowest phone this builds for, so the grid does not collapse back to
-        // two wider ones.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12)], spacing: 16) {
-            ForEach(visible) { wallpaper in
-                WallpaperCard(wallpaper: wallpaper,
-                              busy: importing == wallpaper.id,
-                              // The reference pauses every preview while a pack
-                              // downloads (`_pause_previews`) so the transfer gets
-                              // the CPU. Same here, and it is the one bit of
-                              // shared state between the grid and the download.
-                              paused: importing != nil,
-                              onTap: { download(wallpaper) })
+    private var emptyState: some View {
+        Group {
+            if loading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if wallpapers.isEmpty {
+                NativeNote("No wallpapers found. The catalogs are community-run and one of them may be down — the other source is still listed above.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                NativeNote(String(localized: "Nothing matches “\(search.trimmingCharacters(in: .whitespacesAndNewlines))”."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
     }
 
-    private var notesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            NativeNote("A card downloads the wallpaper's `.tendies` pack and imports it into this app. It shows up on the PosterBoard page straight away; nothing is written to the device until you press Apply there.")
-            NativeNote(String(localized: "Upstream caps a selection at \(PosterBoardImports.descriptorLimit) descriptors, so an import past the cap is refused rather than silently dropped. Each pack is copied into this app — removing it on the PosterBoard page removes the copy, not the original file."))
-            NativeNote(String(localized: "Catalogs are cached for \(Int(WallpaperCatalog.catalogTTL / 60)) minutes; the reload button throws the cache away and asks again. Previews are cached until iOS reclaims them."))
+    // MARK: - Pager
+
+    /// One wallpaper per page, swiped vertically.
+    ///
+    /// A `LazyVStack` rather than a `TabView`: a paged `TabView` keeps every page
+    /// alive, and a few hundred animated previews decoded at full size is the
+    /// whole catalog in memory. The lazy stack only builds the card on screen
+    /// and its neighbours, and `.scrollTargetBehavior(.paging)` is what makes it
+    /// snap one card at a time instead of scrolling like a feed.
+    private var pager: some View {
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(visible) { wallpaper in
+                    WallpaperCard(wallpaper: wallpaper,
+                                  busy: importing == wallpaper.id,
+                                  // The reference pauses every preview while a
+                                  // pack downloads (`_pause_previews`) so the
+                                  // transfer gets the CPU. Same here: the one bit
+                                  // of shared state between the pager and the
+                                  // download.
+                                  paused: importing != nil,
+                                  onDownload: { download(wallpaper) })
+                        .containerRelativeFrame([.horizontal, .vertical])
+                }
+            }
+            .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - About
+
+    /// The notes and the run log, out of the page's way.
+    private var aboutSheet: some View {
+        NavigationStack {
+            List {
+                Section("About") {
+                    NativeNote("A card downloads the wallpaper's `.tendies` pack and imports it into this app. It shows up on the PosterBoard page straight away; nothing is written to the device until you press Apply there.")
+                    NativeNote(String(localized: "Upstream caps a selection at \(PosterBoardImports.descriptorLimit) descriptors, so an import past the cap is refused rather than silently dropped. Each pack is copied into this app — removing it on the PosterBoard page removes the copy, not the original file."))
+                    NativeNote(String(localized: "Catalogs are cached for \(Int(WallpaperCatalog.catalogTTL / 60)) minutes; the reload button throws the cache away and asks again. Previews are cached until iOS reclaims them."))
+                }
+                RunLogCard()
+            }
+            .navigationTitle("About")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingAbout = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     // MARK: - Work
@@ -336,102 +416,135 @@ private struct LoadKey: Hashable {
     let category: WallpaperCategory
 }
 
-/// One catalog entry: preview, name, byline. Tappable, and busy while its own
-/// pack is coming down.
+/// One catalog entry, as a page: the wallpaper shown whole over a blurred copy
+/// of itself, with a glass bar at the bottom.
 ///
-/// A `Button` with `.plain` style rather than a `NavigationLink`: the tap *is* the
-/// download, and a link would push a detail page that has nothing to show.
+/// The bar is the page's only control surface, so it carries everything a card
+/// used to: the name, the byline (author, or the source when the catalog has no
+/// author) and the download. Native Liquid Glass (`.glassEffect`) rather than a
+/// material: the wallpaper behind it is the point, and the system's glass is
+/// what stays legible over both a white and a black one without a scrim.
 private struct WallpaperCard: View {
     let wallpaper: Wallpaper
     let busy: Bool
     let paused: Bool
-    let onTap: () -> Void
+    let onDownload: () -> Void
 
     @State private var frames: WallpaperFrames?
     @State private var failed = false
-    /// The preview's own size, once it is known, so the box can be the
-    /// wallpaper's shape instead of a guess.
-    @State private var previewSize: CGSize?
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(spacing: 6) {
-                preview
-                Text(wallpaper.name)
-                    .font(.caption.bold())
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .frame(height: 32, alignment: .top)
-                Text(wallpaper.byline)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        ZStack(alignment: .bottom) {
+            Color(uiColor: .secondarySystemGroupedBackground)
+            preview
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if busy {
+                Color.black.opacity(0.25)
+                    .allowsHitTesting(false)
             }
+            downloadBar
         }
-        .buttonStyle(.plain)
-        .disabled(busy)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .task(id: wallpaper.previewURL) { await loadPreview() }
     }
 
-    /// A phone wallpaper's shape — what almost every entry in both catalogs is,
-    /// and what the box falls back to before the bytes arrive.
-    private static let phonePreviewRatio: CGFloat = 844.0 / 390.0
-
-    private var previewRatio: CGFloat {
-        guard let size = previewSize, size.width > 0, size.height > 0 else {
-            return Self.phonePreviewRatio
-        }
-        // Clamped, because one catalog entry with a panorama's proportions must not
-        // make a card a thousand points tall. A landscape wallpaper then reads as a
-        // short wide strip, which is what it is.
-        return min(max(size.height / size.width, 0.35), 2.4)
-    }
-
+    @ViewBuilder
     private var preview: some View {
-        ZStack {
-            Color(uiColor: .secondarySystemGroupedBackground)
-            if let frames {
+        if let frames {
+            ZStack {
+                // The blurred copy is the first frame, always: it exists to
+                // fill the bands a wallpaper leaves on a card that is not its
+                // shape, and a backdrop that redrew per frame would double the
+                // decoding work for a difference nobody can see through a blur.
+                backdrop(frames.images.first)
                 if frames.isAnimated, !paused {
                     TimelineView(.animation) { context in
-                        image(frames.frame(at: context.date.timeIntervalSinceReferenceDate))
+                        foreground(frames.frame(at: context.date.timeIntervalSinceReferenceDate))
                     }
                 } else {
-                    image(frames.images.first)
+                    foreground(frames.images.first)
                 }
-            } else if failed {
-                Image(systemName: "photo.badge.exclamationmark")
-                    .font(.title)
-                    .foregroundStyle(.tertiary)
-            } else {
-                ProgressView().scaleEffect(0.8)
             }
-            if busy {
-                Color.black.opacity(0.35)
-                ProgressView().tint(.white)
-            }
+        } else if failed {
+            Image(systemName: "photo.badge.exclamationmark")
+                .font(.title)
+                .foregroundStyle(.tertiary)
+        } else {
+            ProgressView()
         }
-        // The reference draws the preview into a fixed 150×200 box with
-        // `Qt.KeepAspectRatio`, so a wallpaper shows whole inside it with empty
-        // bands above and below — a card two-thirds as wide as it is tall, holding
-        // a tall wallpaper. This sizes the box to the wallpaper instead, so the
-        // preview fills the card's width and shows the whole wallpaper with
-        // nothing letterboxed: the interesting half of a wallpaper is its top and
-        // bottom, and cropping those is what made these cards unreadable as
-        // previews.
-        .aspectRatio(1 / previewRatio, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
+    /// A filling, blurred copy of the wallpaper behind the real one.
+    ///
+    /// The card is one screen tall and a wallpaper is taller than it is wide, so
+    /// a fit-in-card image leaves bands at the sides. Filling them with the
+    /// wallpaper's own colours keeps a portrait wallpaper feeling full-bleed
+    /// while the image itself stays uncropped.
+    ///
+    /// The overlay is what keeps the overfill from mattering: a `scaledToFill`
+    /// image reports a size larger than its container in one axis, and as a
+    /// plain `ZStack` child it would stretch the card past its page and draw
+    /// over the neighbours. An overlay takes the `Color`'s exact size for
+    /// layout, and the card's clip shape then cuts the overflow.
     @ViewBuilder
-    private func image(_ image: UIImage?) -> some View {
+    private func backdrop(_ image: UIImage?) -> some View {
+        if let image {
+            Color.clear
+                .overlay {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 40, opaque: true)
+                        .opacity(0.6)
+                }
+        }
+    }
+
+    /// The whole wallpaper, uncropped: the reference's `KeepAspectRatio`, and the
+    /// reason the card exists at full size.
+    @ViewBuilder
+    private func foreground(_ image: UIImage?) -> some View {
         if let image {
             Image(uiImage: image)
                 .resizable()
-                // Fit, not fill: the box is already the image's shape, so the two
-                // agree — and where they do not (an animation whose frames differ
-                // in size) fit keeps the difference visible instead of cropping it.
                 .scaledToFit()
         }
+    }
+
+    /// The glass insert: name over byline on the left, download on the right.
+    private var downloadBar: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(wallpaper.name)
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(wallpaper.byline)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button(action: onDownload) {
+                Group {
+                    if busy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.down").font(.headline)
+                    }
+                }
+                .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .disabled(busy)
+            .accessibilityLabel(busy ? "Downloading \(wallpaper.name)"
+                                     : "Download \(wallpaper.name)")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(12)
     }
 
     private func loadPreview() async {
@@ -442,11 +555,5 @@ private struct WallpaperCard: View {
         }
         frames = await WallpaperFrameDecoder.decode(data)
         if frames == nil { failed = true }
-        // Read off the first frame rather than decoding twice: the frames are
-        // already in memory and their size is the card's shape.
-        if let first = frames?.images.first {
-            previewSize = CGSize(width: first.size.width * first.scale,
-                                 height: first.size.height * first.scale)
-        }
     }
 }

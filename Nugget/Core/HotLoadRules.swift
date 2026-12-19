@@ -104,7 +104,7 @@ struct HotLoadRules: Codable {
 /// Immutable policy captured before preview/apply. Hidden tweaks are excluded
 /// from compilation even when a preset selected them before a rules refresh.
 struct HotLoadPolicy {
-    static let features: Set<String> = ["Liquid Glass", "Springboard", "Internal", "PosterBoard", "Daemons", "Status Bar", "Templates"]
+    static let features: Set<String> = ["Liquid Glass", "Springboard", "Internal", "PosterBoard", "Daemons", "Status Bar", "Templates", "Icon Themes"]
     var hiddenFeatures: [String: String] = [:]
     var flaggedTweaks: [String: String] = [:]
     var forcedDaemons: [String: String] = [:]
@@ -135,6 +135,7 @@ struct HotLoadPolicy {
             case "PosterBoard": ids.insert("PosterBoard")
             case "Status Bar": ids.insert("StatusBar")
             case "Templates": ids.insert("Templates")
+            case "Icon Themes": ids.insert("IconThemes")
             default: break
             }
         }

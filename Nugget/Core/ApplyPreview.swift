@@ -7,8 +7,8 @@ import Foundation
 /// The reference previews a *previous* apply from `lastapply.json.preview`
 /// history; on a device there is no separate host to preview on, so the honest
 /// shape is the *pending* one: the files the current selection compiles to, with
-/// their sizes, the conflicts in it, and the storage/time estimates the desktop
-/// shows before confirming (`_storage_estimate_line`, `_time_estimate_line`).
+/// their sizes and the storage/time estimates the desktop shows before
+/// confirming (`_storage_estimate_line`, `_time_estimate_line`).
 ///
 /// Building the plan runs the same compile the engine will run for the tweaks,
 /// status bar and skip-setup payloads — the compile is cheap and the device is
@@ -27,7 +27,6 @@ struct ApplyPreview {
     let rows: [Row]
     let totalBytes: Int
     let selectedCount: Int
-    let conflicts: [TweakConflict]
     let notes: [String]
 
     /// The desktop's `is_low_storage`-style line, but for the app's own volume:
@@ -90,6 +89,7 @@ struct ApplyPreview {
                       skipSetupEnabled: Bool,
                       deviceVersion: String,
                       isIPhone: Bool, deviceModel: String = "", communityPayloads: [TweakPayload] = [],
+                      iconThemes: IconThemesSelection = .init(),
                       hiddenTweakIDs: Set<String> = [], forcedDaemonKeys: Set<String> = [],
                       safetyWarnings: [String] = []) throws -> ApplyPreview {
         let compiled = TweakCompiler.compile(selection: selection,
@@ -114,6 +114,15 @@ struct ApplyPreview {
             rows.append(Row(label: label, byteCount: built.data.count))
         }
 
+        let icons = iconThemes.delivery()
+        for payload in icons.payloads {
+            rows.append(Row(label: String(localized: "Icon theme: \(payload.label)"),
+                            byteCount: payload.byteCount))
+        }
+        for bundleID in icons.skipped {
+            notes.append(String(localized: "Icon theme skipped for \(bundleID): no icon file or invalid bundle id."))
+        }
+
         let skipSetup = skipSetupEnabled
             ? SkipSetup.build(supervised: false, organizationName: "")
             : SkipSetup.Build(payloads: [], warnings: [])
@@ -123,13 +132,10 @@ struct ApplyPreview {
         }
         for warning in skipSetup.warnings { notes.append(warning) }
 
-        let conflicts = TweakConflicts.current(in: selection,
-                                               deviceVersion: deviceVersion,
-                                               isIPhone: isIPhone, deviceModel: deviceModel)
         return ApplyPreview(rows: rows,
                             totalBytes: rows.reduce(0) { $0 + $1.byteCount },
-                            selectedCount: selection.enabledCount + communityPayloads.count,
-                            conflicts: conflicts,
+                            selectedCount: selection.enabledCount + communityPayloads.count
+                                + (iconThemes.isActive ? 1 : 0),
                             notes: notes)
     }
 }

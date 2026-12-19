@@ -80,17 +80,23 @@ struct NativePrimaryButton: View {
     }
 }
 
-/// A full-width destructive action, in the system's red prominent treatment.
+/// A full-width destructive action, in the system's red prominent treatment,
+/// with an inline spinner while running.
 struct NativeDangerButton: View {
     let title: String
     var systemImage: String?
+    var running = false
     var disabled = false
     let action: () -> Void
 
     var body: some View {
         Button(role: .destructive, action: action) {
             HStack(spacing: 8) {
-                if let systemImage { Image(systemName: systemImage) }
+                if running {
+                    ProgressView().controlSize(.small)
+                } else if let systemImage {
+                    Image(systemName: systemImage)
+                }
                 Text(LocalizedStringKey(title)).font(.headline)
             }
             .frame(maxWidth: .infinity)
@@ -98,7 +104,7 @@ struct NativeDangerButton: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .tint(.red)
-        .disabled(disabled)
+        .disabled(running || disabled)
     }
 }
 

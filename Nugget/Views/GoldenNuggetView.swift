@@ -3,6 +3,18 @@ import Minimuxer
 import Foundation
 import UIKit
 
+/// Which device-writing run a shared piece of UI is reporting.
+///
+/// Apply and Reset are two buttons over the same engine plumbing, the same
+/// keepalive and the same kind of backup/restore chain. The kind is the only
+/// thing that has to differ between their progress block, success alert and
+/// crash report, so those take it as a parameter instead of being duplicated
+/// per button.
+private enum RunKind {
+    case apply
+    case reset
+}
+
 /// The home page, laid out the way the reference's iOS home page lays it out
 /// (`src/gui/ios/home.py`): logo header carrying the device line and a refresh
 /// button → the connection status line → Apply Tweaks → the danger action → the
@@ -23,6 +35,10 @@ struct GoldenNuggetView: View {
     @ObservedObject private var updates = AppUpdateService.shared
     @State private var showUpdateCard = false
     @ObservedObject private var community = CommunityTemplateStore.shared
+    /// The Icon Themes page's selection. Owned by the store rather than this
+    /// page's state: it is edited on its own page, persists across launches,
+    /// and the Apply here is the one that delivers it.
+    @ObservedObject private var iconThemes = IconThemesStore.shared
     @AppStorage(PairingRecord.Key.stored) var pairingFileRaw: String?
     // The tunnel addressing, persisted under the same keys `Tunnel` reads (see
     // `Tunnel.Key`), so the fields below and every probe are looking at one set
@@ -60,20 +76,45 @@ struct GoldenNuggetView: View {
     /// outlives this page (a `NavigationSplitView` replaces the detail on every
     /// selection), and the page is only its UI.
     @ObservedObject private var wirelessPair = WirelessPairing.shared
-    @State private var showRebootNotice = false
-    @State private var showApplySuccessDiscord = false
-    @State private var applyCrashReport: String?
+    /// The run the shared success alert and crash report belong to.
+    ///
+    /// Apply and Reset report through one alert and one crash-report sheet;
+    /// this is what keeps their titles and messages honest while the
+    /// mechanics stay in one place.
+    @State private var lastRunKind: RunKind = .apply
+    @State private var showSuccessAlert = false
+    @State private var runCrashReport: String?
+    /// The report the previous launch's crash left behind, read once on
+    /// appear. Nil after the user dismisses it (or when there was no crash).
+    @State private var lastCrash: CrashReporter.LastCrash?
 
     private var alertTitle: String {
         if errorText != nil { return "Error" }
-        if showApplySuccessDiscord { return "Apply succeeded" }
-        if showRebootNotice { return "Applied" }
+        if showSuccessAlert {
+            return lastRunKind == .apply ? "Apply succeeded" : "Reset succeeded"
+        }
         return ""
     }
 
+    /// The success alert's body. The same shape for both runs; only the noun
+    /// and what the reboot is for change.
+    private var successAlertMessage: String {
+        let respringing = ApplyMethodSettings.current == .hotd0g
+        switch (lastRunKind, respringing) {
+        case (.apply, true):
+            return "Apply finished successfully. The device is respringing. Join the project Discord for support and updates."
+        case (.apply, false):
+            return "Apply finished successfully. Reboot the target device so the injected preferences take effect. Join the project Discord for support and updates."
+        case (.reset, true):
+            return "Reset finished successfully. The device is respringing. Join the project Discord for support and updates."
+        case (.reset, false):
+            return "Reset finished successfully. Reboot the target device so the restored files take effect. Join the project Discord for support and updates."
+        }
+    }
+
     private var showAlertBinding: Binding<Bool> {
-        Binding(get: { errorText != nil || showRebootNotice || showApplySuccessDiscord },
-                set: { if !$0 { errorText = nil; showRebootNotice = false; showApplySuccessDiscord = false } })
+        Binding(get: { errorText != nil || showSuccessAlert },
+                set: { if !$0 { errorText = nil; showSuccessAlert = false } })
     }
     // The run log is not page state any more: `RunLog` owns it and `RunLogCard`
     // is the only observer, so a logged line no longer re-evaluates this
@@ -166,6 +207,14 @@ struct GoldenNuggetView: View {
     /// disclosure is open.
     @State private var tunnelSummary = "not probed"
     @State private var peerReachable: Bool?
+    /// The Apply/Reset gate: the minimuxer core answers that it is ready.
+    ///
+    /// Readiness is the one verdict that already folds in the tunnel and the
+    /// pairing file — the core only starts after `Tunnel.waitForTunnel` passed,
+    /// and it needs a pairing record to start at all.  Probing either of them
+    /// again here only produced a second opinion that could disagree with the
+    /// connection the engine actually uses.
+    @State private var minimuxerReady = false
 
     /// Explicit, so `AppShell.swift` gets a signature it can depend on.
     ///
@@ -201,6 +250,15 @@ struct GoldenNuggetView: View {
         List {
             header
             connectionLine
+            // Above the update card: a crash is about the launch that just
+            // ended, and it is the one message here the user cannot get anywhere
+            // else after the fact.
+            if let crash = lastCrash {
+                CrashReportCard(crash: crash) {
+                    CrashReporter.dismiss(crash)
+                    lastCrash = nil
+                }
+            }
             if showUpdateCard, let release = updates.available {
                 updateCard(release)
             }
@@ -230,10 +288,19 @@ struct GoldenNuggetView: View {
         // hierarchy, so nothing was written. It looked intermittent, because
         // touching any tweak afterwards swept the daemon along with it.
         .onChange(of: tweakSelection) { _, _ in scheduleAutosave() }
-        // Probe only while the tunnel details are open, and never in a body: the
-        // probe can wait two seconds for the peer, and two seconds on the main
-        // thread is a frozen scroll.  `.task(id:)` cancels the loop when the
-        // disclosure closes.
+        // The Apply/Reset gate reads minimuxer readiness, so this poll runs for
+        // the page's whole life: 5 s while it is not ready (the connection is
+        // still coming up), 30 s once it is (a drop is still noticed, at a
+        // price a working connection does not pay every 5 s).
+        .task {
+            while !Task.isCancelled {
+                await refreshMinimuxerReady()
+                try? await Task.sleep(for: .seconds(minimuxerReady ? 30 : 5))
+            }
+        }
+        // Probe the tunnel's status line only while the connection details are
+        // open, and never in a body: the probe can wait for the peer, and that
+        // wait on the main thread is a frozen scroll.
         .task(id: connectionExpanded) {
             guard connectionExpanded else { return }
             while !Task.isCancelled {
@@ -243,6 +310,9 @@ struct GoldenNuggetView: View {
         }
         .task {
             spawnLogPrinter()
+            // The previous launch may have died before it could show anything;
+            // its one report waits on disk until there is a page to show it in.
+            lastCrash = CrashReporter.lastCrash()
             Task {
                 await AppUpdateService.shared.refresh()
                 if updates.available != nil { showUpdateCard = true }
@@ -251,14 +321,26 @@ struct GoldenNuggetView: View {
             // hops to the main actor itself.  `NaN` is the "run finished, drop
             // the percentage" signal — see `GoldenNuggetEngine.clearProgress`.
             GoldenNuggetEngine.shared.onProgress = { value in
-                Task { @MainActor in progress = value.isNaN ? nil : value }
+                Task { @MainActor in
+                    progress = value.isNaN ? nil : value
+                    // The same number feeds the Live Activity, so the island
+                    // and the in-app bar cannot disagree.
+                    RunLiveActivity.updateProgress(value.isNaN ? nil : value)
+                }
             }
             // The reference's status line carries the backup's remaining-time
             // estimate next to the percentage (`eta.py` feeds it); the same story
             // as `onProgress` — the callback is off-main, the handler hops.
             GoldenNuggetEngine.shared.onEta = { value in
-                Task { @MainActor in eta = value }
+                Task { @MainActor in
+                    eta = value
+                    RunLiveActivity.updateEta(value)
+                }
             }
+            // A killed app cannot end its own Live Activity, so one from a
+            // previous session may still sit in the island at a stale
+            // percentage.  End it as soon as the home page is up.
+            RunLiveActivity.endOrphans()
             // Claim the process-wide Rust logger before anything can call
             // setLogging()/start(): the Rust side latches the first
             // idevice_init_logger call and would otherwise keep file logging off.
@@ -304,35 +386,29 @@ struct GoldenNuggetView: View {
         .alert(alertTitle, isPresented: showAlertBinding) {
             if errorText != nil {
                 Button("OK") { errorText = nil }
-            } else if showApplySuccessDiscord {
+            } else if showSuccessAlert {
                 Button("Join Discord") {
                     if let url = URL(string: "https://discord.gg/Rm6r4zeE3y") { openURL(url) }
                     if ApplyMethodSettings.current == .hotd0g { _ = NeoSpring.trigger() }
                 }
                 Button("Later", role: .cancel) {
-                    showApplySuccessDiscord = false
+                    showSuccessAlert = false
                     if ApplyMethodSettings.current == .hotd0g { _ = NeoSpring.trigger() }
                 }
-            } else if showRebootNotice {
-                Button("OK") { showRebootNotice = false }
             }
         } message: {
             if let errorText {
                 Text(errorText)
-            } else if showApplySuccessDiscord {
-                Text(ApplyMethodSettings.current == .hotd0g
-                     ? "Apply finished successfully. The device is respringing. Join the project Discord for support and updates."
-                     : "Apply finished successfully. Reboot the target device so the injected preferences take effect. Join the project Discord for support and updates.")
-            } else if showRebootNotice {
-                Text("Reboot the target device so the injected preferences take effect.")
+            } else if showSuccessAlert {
+                Text(successAlertMessage)
             } else {
                 Text("")
             }
         }
-        .sheet(isPresented: Binding(get: { applyCrashReport != nil }, set: { if !$0 { applyCrashReport = nil } })) {
-            if let report = applyCrashReport {
-                ApplyCrashReportSheet(report: report,
-                                      onDismiss: { applyCrashReport = nil })
+        .sheet(isPresented: Binding(get: { runCrashReport != nil }, set: { if !$0 { runCrashReport = nil } })) {
+            if let report = runCrashReport {
+                RunCrashReportSheet(report: report,
+                                    onDismiss: { runCrashReport = nil })
             }
         }
         .sheet(isPresented: $showResetSheet) {
@@ -450,26 +526,34 @@ struct GoldenNuggetView: View {
                 applyTweaks()
             }
             if running {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let secs = Int(ctx.date.timeIntervalSince(runStarted ?? ctx.date))
-                    Text(elapsedText(secs))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-                // The engine has reported whole-percent progress all along and
-                // this view has been storing it in `progress` without ever
-                // showing it, which left a multi-minute injection
-                // looking exactly like a hung one.
-                progressView
-                // A stall guard that waits minutes for a device that may be
-                // wedged is only safe if it can be stopped by hand. A blocked
-                // Rust read cannot be interrupted, so this abandons the call
-                // and unwinds: the guard notices the flag at its next poll.
-                NativeDangerButton(title: "Stop run") {
-                    GoldenNuggetEngine.shared.requestCancel()
-                }
+                runProgress
             }
+        }
+    }
+
+    /// The in-flight block shared by Apply and Reset: elapsed time, the
+    /// percentage with its ETA, and the stop button.
+    ///
+    /// Elapsed time, not just a spinner: this run has stages that legitimately
+    /// take minutes, and a spinner alone cannot tell "working" from "hung".
+    /// The engine has reported whole-percent progress all along, so leaving it
+    /// unseen left a multi-minute injection looking exactly like a hung one.
+    @ViewBuilder
+    private var runProgress: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let secs = Int(ctx.date.timeIntervalSince(runStarted ?? ctx.date))
+            Text(elapsedText(secs))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+        progressView
+        // A stall guard that waits minutes for a device that may be wedged is
+        // only safe if it can be stopped by hand. A blocked Rust read cannot be
+        // interrupted, so this abandons the call and unwinds: the guard notices
+        // the flag at its next poll.
+        NativeDangerButton(title: "Stop run") {
+            GoldenNuggetEngine.shared.requestCancel()
         }
     }
 
@@ -514,10 +598,23 @@ struct GoldenNuggetView: View {
     private var clearCard: some View {
         Section {
             NativeDangerButton(title: "Reset Tweaks",
-                               disabled: running || resetting) {
-                showResetSheet = true
+                               running: resetting,
+                               disabled: running || resetting || !connectionReady) {
+                // The same preflight the Apply button runs before its
+                // confirmation: the reset claims the same keepalive, so a run
+                // that could not be kept alive is refused while the button is
+                // still in view, not after the picker.
+                do {
+                    try ApplyKeepAlive.shared.requireAlwaysLocationForApply()
+                    showResetSheet = true
+                } catch {
+                    errorText = error.localizedDescription
+                }
             }
             NativeNote("Puts whole pages back to stock on the device. The next screen picks which ones and names the files it writes.")
+            if resetting {
+                runProgress
+            }
         }
     }
 
@@ -626,44 +723,76 @@ struct GoldenNuggetView: View {
     /// The sheet's confirm. `pages` is empty when nothing was ticked, which the
     /// sheet's own disabled button makes unreachable — the guard is here so a
     /// future caller cannot start a run that writes nothing.
+    ///
+    /// The apply's twin (`runApply`) and this used to part ways after the
+    /// engine call returned: this one showed only a status line, never the
+    /// progress, never a stop button, and reported a failure as one line with
+    /// no crash report. Both now go through the same run UI and the same
+    /// completion handling; only the engine call and the history mode differ.
     private func performReset(pages: Set<ResetPage>) {
         guard !pages.isEmpty else { return }
         resetting = true
+        runStarted = Date()
         RunLog.shared.clear()
         showStatus("Resetting \(pages.count) page(s)…", .accent, autoHide: false)
+        // The reset's own island face; the apply's begin/finish pair is the
+        // same shape, with the engine call and history mode being the only
+        // differences.
+        RunLiveActivity.begin(kind: .reset, title: String(localized: "Resetting…"))
+        let device = identity
         Task {
             var text = ""
             var tone: GoldenTone = .primary
             var succeeded = false
             var recordedError = ""
+            var crashReport: String?
+            var activityPhase: RunActivityAttributes.ContentState.Phase = .failed
             do {
                 try await GoldenNuggetEngine.shared.resetPages(pages: pages)
                 let hotd0g = ApplyMethodSettings.current == .hotd0g
                 text = hotd0g ? "Reset done. Respringing…" : "Reset done. Reboot the device."
                 tone = .success
                 succeeded = true
+                activityPhase = .succeeded
+                if hotd0g {
+                    // The same dance the apply does: give the success alert
+                    // time to appear before the black respring screen covers
+                    // the app. The engine only logs the outcome now, so this
+                    // is the one place the respring is triggered.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(2))
+                        _ = NeoSpring.trigger()
+                    }
+                }
             } catch let failure as TransportFailure where failure.isCancellation {
                 text = "⏹ stopped by the user (\(failure.label))"
                 tone = .warning
                 recordedError = "stopped by the user (\(failure.label))"
+                activityPhase = .stopped
             } catch {
                 let msg = (error as? GoldenNuggetError)?.message ?? error.localizedDescription
                 text = "❌ \(msg)"
                 tone = .error
                 recordedError = msg
+                if !isDeviceRefusal(msg) {
+                    crashReport = makeRunCrashReport(error: msg, device: device, operation: "Reset")
+                }
             }
             // The reset half of the operation history (`apply_history.py`).
-            let device = identity
             ApplyHistory.record(mode: "reset",
                                 success: succeeded,
                                 error: recordedError,
                                 device: device.describe,
                                 model: device.productType,
                                 ios: device.version)
+            RunLiveActivity.finish(phase: activityPhase, message: text)
             await MainActor.run {
                 resetting = false
+                runStarted = nil
+                lastRunKind = .reset
                 showStatus(text, tone)
-                showRebootNotice = succeeded && ApplyMethodSettings.current != .hotd0g
+                showSuccessAlert = succeeded
+                runCrashReport = crashReport
             }
         }
     }
@@ -894,11 +1023,16 @@ struct GoldenNuggetView: View {
 
     private var paired: Bool { pairingFileURL != nil }
 
+    /// Whether a run can reach the device at all: the minimuxer core says it
+    /// is ready.  Apply and Reset are both gated on this, so neither can start
+    /// against a connection that is not there.
+    private var connectionReady: Bool { minimuxerReady }
+
     /// Either source of work is enough: a run is worth starting when there are tweaks,
     /// when there are wallpapers, when there are templates, or any combination.
     private var canApply: Bool {
-        paired && !running && (!hotload.currentPolicy.forcedDaemonKeys.isEmpty || tweakSelection.hasPendingWrites || tweakSelection.daemonModificationsEnabled || posterBoardSelection.isActive
-                               || statusBarSelection.isActive || templateSelection.usesDomains || !community.templates.isEmpty)
+        connectionReady && !running && !resetting && (!hotload.currentPolicy.forcedDaemonKeys.isEmpty || tweakSelection.hasPendingWrites || tweakSelection.daemonModificationsEnabled || posterBoardSelection.isActive
+                               || statusBarSelection.isActive || templateSelection.usesDomains || iconThemes.isActive || !community.templates.isEmpty)
     }
 
     /// The button is named for what it will actually carry.  "Apply Tweaks" was the
@@ -916,6 +1050,7 @@ struct GoldenNuggetView: View {
             posterBoardSelection.isActive ? String(localized: "Wallpapers") : nil,
             statusBarSelection.isActive ? String(localized: "Status Bar") : nil,
             templateSelection.usesDomains ? String(localized: "Templates") : nil,
+            iconThemes.isActive ? String(localized: "Icon Themes") : nil,
         ].compactMap { $0 }
         if names.isEmpty { return String(localized: "Apply") }
         return String(localized: "Apply \(names.joined(separator: " & "))")
@@ -931,7 +1066,7 @@ struct GoldenNuggetView: View {
     /// that will drop part of the selection, is something to read *before* the
     /// tap, not in the failure afterwards.
     private var applyNote: String {
-        var lines = [String(localized: "One pass: every enabled tweak, plus the wallpapers and templates picked on their own pages. Reboot the device afterwards — the injected preferences are read at boot.")]
+        var lines = [String(localized: "One pass: every enabled tweak, plus the wallpapers, templates and icon themes picked on their own pages. Reboot the device afterwards — the injected preferences are read at boot.")]
         if posterBoardSelection.fullReset || !posterBoardSelection.resetModes.isEmpty {
             lines.append(String(localized: "⚠️ A PosterBoard reset is armed (\(posterBoardSelection.describe)). A reset run clears the store and installs no wallpapers, so with wallpapers selected as well Apply refuses until one of the two is turned off."))
         }
@@ -1166,6 +1301,25 @@ struct GoldenNuggetView: View {
         peerReachable = reachable
     }
 
+    /// Refresh the Apply/Reset gate from the minimuxer core itself.
+    ///
+    /// The same call the engine's pre-run readiness check makes, so the button
+    /// and the run agree about whether the device can be reached.  A failure
+    /// (or a false) closes the gate: running without a live core only ends in
+    /// the engine's own "minimuxer is not ready" error.
+    private func refreshMinimuxerReady() async {
+        let ready: Bool
+        if case .success(true) = await Minimuxer.shared().core.isReady() {
+            ready = true
+        } else {
+            ready = false
+        }
+        if ready != minimuxerReady {
+            GoldenNuggetEngine.shared.log("apply gate: minimuxer \(ready ? "ready" : "not ready")")
+        }
+        minimuxerReady = ready
+    }
+
     private func readDevice() async {
         guard paired else { return }
         readingDevice = true
@@ -1223,6 +1377,7 @@ struct GoldenNuggetView: View {
             if posterBoardSelection.isActive { features.insert("PosterBoard") }
             if statusBarSelection.isActive { features.insert("Status Bar") }
             if templateSelection.isActive { features.insert("Templates") }
+            if iconThemes.isActive { features.insert("Icon Themes") }
             try safety.requireAllowed(features: features)
             let community = try CommunityTemplateStore.shared.compile(version: identity.version)
             if !community.isEmpty { try safety.requireAllowed(features: ["Templates"]) }
@@ -1234,6 +1389,7 @@ struct GoldenNuggetView: View {
                 deviceVersion: identity.version,
                 isIPhone: identity.isIPhone, deviceModel: identity.productType,
                 communityPayloads: community,
+                iconThemes: iconThemes.selection,
                 hiddenTweakIDs: safety.hiddenTweakIDs,
                 forcedDaemonKeys: safety.forcedDaemonKeys,
                 safetyWarnings: safety.warnings(for: tweakSelection) + safety.warnings(forFeatures: features))
@@ -1250,10 +1406,14 @@ struct GoldenNuggetView: View {
         runStarted = Date()
         RunLog.shared.clear()
         showStatus("Applying…", .accent, autoHide: false)
+        // The Dynamic Island face of this run; `finish` below ends it with the
+        // same outcome the status line gets.
+        RunLiveActivity.begin(kind: .apply, title: String(localized: "Applying…"))
         let snapshot = tweakSelection
         let wallpapers = posterBoardSelection
         let statusBar = statusBarSelection
         let templates = templateSelection
+        let icons = iconThemes.selection
         let device = identity
         Task {
             var text = ""
@@ -1261,11 +1421,17 @@ struct GoldenNuggetView: View {
             var succeeded = false
             var recordedError = ""
             var crashReport: String?
+            // The island's outcome, tracked beside the status line's tone
+            // rather than derived from it: a warning tone and a cancelled run
+            // are the same thing today, and a stringly match would break the
+            // day one of them changes.
+            var activityPhase: RunActivityAttributes.ContentState.Phase = .failed
             do {
                 try await GoldenNuggetEngine.shared.applyTweaks(selection: snapshot,
                                                                 posterBoard: wallpapers,
                                                                 statusBar: statusBar,
                                                                 templates: templates,
+                                                                iconThemes: icons,
                                                                 deviceVersion: device.version,
                                                                 isIPhone: device.isIPhone, deviceModel: device.productType,
                                                                 communityPayloads: try CommunityTemplateStore.shared.compile(version: device.version),
@@ -1274,6 +1440,7 @@ struct GoldenNuggetView: View {
                 text = hotd0g ? "Applied. Respringing…" : "Applied. Reboot the device."
                 tone = .success
                 succeeded = true
+                activityPhase = .succeeded
                 if hotd0g {
                     // Give the completion alert time to appear before the black
                     // respring screen covers the app.
@@ -1289,20 +1456,14 @@ struct GoldenNuggetView: View {
                 text = "⏹ stopped by the user (\(failure.label))"
                 tone = .warning
                 recordedError = "stopped by the user (\(failure.label))"
+                activityPhase = .stopped
             } catch {
                 let msg = (error as? GoldenNuggetError)?.message ?? error.localizedDescription
                 text = "❌ \(msg)"
                 tone = .error
                 recordedError = msg
-                // Device-domain refusals are expected device responses, not app
-                // crashes: show the message and log it, but do not open the
-                // crash-report sheet for them.  Codes 105, 205 and 211 surface as
-                // their actionable messages, so match those too.
-                let isDeviceRefusal = msg.localizedCaseInsensitiveContains("MBErrorDomain")
-                    || msg.localizedCaseInsensitiveContains("Not enough space")
-                    || msg.localizedCaseInsensitiveContains("Disable Find My and try again")
-                if !isDeviceRefusal {
-                    crashReport = makeApplyCrashReport(error: msg, device: device)
+                if !isDeviceRefusal(msg) {
+                    crashReport = makeRunCrashReport(error: msg, device: device, operation: "Apply")
                 }
             }
             // The apply/reset history the reference keeps in
@@ -1315,13 +1476,14 @@ struct GoldenNuggetView: View {
                                 device: device.describe,
                                 model: device.productType,
                                 ios: device.version)
+            RunLiveActivity.finish(phase: activityPhase, message: text)
             await MainActor.run {
                 running = false
                 runStarted = nil
+                lastRunKind = .apply
                 showStatus(text, tone)
-                showRebootNotice = false
-                showApplySuccessDiscord = succeeded
-                applyCrashReport = crashReport
+                showSuccessAlert = succeeded
+                runCrashReport = crashReport
                 // The reset is spent. It is deliberately not persisted, and it must not
                 // survive its own delivery either — the next run would clear the store
                 // again. (The page that used to apply it did this; the Apply lives here
@@ -1329,14 +1491,29 @@ struct GoldenNuggetView: View {
                 if succeeded {
                     posterBoardSelection.resetModes = []
                     posterBoardSelection.fullReset = false
+                    // The Icon Themes reset is the other one-shot: it stays
+                    // queued (and persisted) until a run succeeds, then the
+                    // WebClips it named are gone and it must not run again.
+                    iconThemes.clearPendingReset()
                 }
             }
         }
     }
 
-    /// Build a plain-text crash report for a failed apply, so the user can copy
+    /// Device-domain refusals are expected device responses, not app crashes:
+    /// the message is shown and logged, but no crash-report sheet is opened.
+    /// Codes 105, 205 and 211 surface as their actionable messages, so those
+    /// are matched too. Shared by both runs so a reset failure is classified
+    /// exactly like the apply failure it is.
+    private func isDeviceRefusal(_ msg: String) -> Bool {
+        msg.localizedCaseInsensitiveContains("MBErrorDomain")
+            || msg.localizedCaseInsensitiveContains("Not enough space")
+            || msg.localizedCaseInsensitiveContains("Disable Find My and try again")
+    }
+
+    /// Build a plain-text crash report for a failed run, so the user can copy
     /// it or paste it into a Discord message or a GitHub issue.
-    private func makeApplyCrashReport(error: String, device: DeviceIdentity) -> String {
+    private func makeRunCrashReport(error: String, device: DeviceIdentity, operation: String) -> String {
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "10.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "15"
         let timestamp = ISO8601DateFormatter().string(from: Date())
@@ -1344,6 +1521,7 @@ struct GoldenNuggetView: View {
         GoldenNugget Mobile Crash Report
         Time: \(timestamp)
         App: \(appVersion) (\(build))
+        Operation: \(operation)
         Device: \(device.describe)
         Model: \(device.productType)
         iOS: \(device.version)
@@ -1528,9 +1706,9 @@ struct GoldenNuggetView: View {
     }
 }
 
-/// A small sheet that shows a failed-apply crash report and offers to copy it or
+/// A small sheet that shows a failed run's crash report and offers to copy it or
 /// open the project's Discord / issue tracker.
-struct ApplyCrashReportSheet: View {
+struct RunCrashReportSheet: View {
     let report: String
     let onDismiss: () -> Void
 

@@ -40,6 +40,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NUGGET = "Nugget"
+APP_TARGET = "GoldenNuggetMobile"
 SWIFT_TYPE = "sourcecode.swift"
 
 HEX24 = re.compile(r"^[0-9A-F]{24}$")
@@ -255,6 +256,47 @@ def group_dirs(groups: dict[str, Group], root_id: str) -> dict[str, str]:
     return dirs
 
 
+def app_sources_phase(text: str, secs: dict[str, tuple[int, int]]) -> tuple[int, int]:
+    """The span of the *app target's* PBXSourcesBuildPhase body.
+
+    A project with an app extension has one Sources phase per target, and
+    `split_sections` keeps only the last occurrence of a section name -- so
+    addressing the phase by section name alone would, depending on hash
+    order, rewrite the widget's phase with the app's source list.  The phase
+    is therefore reached the way Xcode reaches it: from the GoldenNuggetMobile
+    target's `buildPhases`.
+    """
+    if "PBXNativeTarget" not in secs:
+        die("project.pbxproj has no PBXNativeTarget section")
+    targets = text[secs["PBXNativeTarget"][0]:secs["PBXNativeTarget"][1]]
+    for block in re.finditer(r"^\t\t([0-9A-F]{24}) /\* (.+?) \*/ = \{\n(.*?)\n\t\t\};$",
+                             targets, re.M | re.S):
+        body = block.group(3)
+        name = re.search(r"^\t\t\tname = (.+);$", body, re.M)
+        if not name or unquote(name.group(1)) != APP_TARGET:
+            continue
+        phases = re.search(r"^\t\t\tbuildPhases = \(\n(.*?)\n\t\t\t\);", body, re.M | re.S)
+        if not phases:
+            die(f"{APP_TARGET} has no buildPhases")
+        phase = re.search(r"([0-9A-F]{24}) /\* Sources \*/", phases.group(1))
+        if not phase:
+            die(f"{APP_TARGET} has no Sources phase")
+        start, end = secs["PBXSourcesBuildPhase"]
+        phase_block = re.search(
+            rf"^\t\t{phase.group(1)}(?: /\* .+? \*/)? = \{{\n(.*?)\n\t\t\}};$",
+            text[start:end], re.M | re.S)
+        if not phase_block:
+            die(f"the Sources phase of {APP_TARGET} is missing from the project")
+        return start + phase_block.start(1), start + phase_block.end(1)
+    die(f"no native target named {APP_TARGET} in project.pbxproj")
+
+
+def sources_phase_entries(text: str, span: tuple[int, int]) -> set[str]:
+    """The build-file ids listed in one Sources phase."""
+    return set(re.findall(r"^\t{4}([0-9A-F]{24}) /\* .+? in Sources \*/,?$",
+                          text[span[0]:span[1]], re.M))
+
+
 # ----------------------------------------------------------------- authoring
 
 
@@ -315,6 +357,13 @@ def main() -> int:
     parent_of = {child: gid for gid, g in groups.items()
                  for child in g.children if child in groups}
 
+    app_phase = app_sources_phase(original, secs)
+    app_phase_ids = sources_phase_entries(original, app_phase)
+    # Build files some other target's Sources phase (the widget extension's)
+    # lists.  They are not the app's to recycle or to drop.
+    other_phase_ids = set(re.findall(
+        r"^\t{4}([0-9A-F]{24}) /\* .+? in Sources \*/,?$", original, re.M)) - app_phase_ids
+
     managed_gids = {g for g, d in dirs.items() if d == NUGGET or d.startswith(NUGGET + "/")}
     if not managed_gids:
         die(f"no PBXGroup under {NUGGET}/ — refusing to guess")
@@ -330,7 +379,10 @@ def main() -> int:
             if ref and ref.is_swift and ref.path:
                 ref_path[child] = posixpath.join(dirs[gid], ref.path)
     ref_for_path = {p: rid for rid, p in ref_path.items()}
-    build_for_ref = {bf.ref: bid for bid, bf in builds.items()}
+    # Only build files the app phase already owns are reusable: a file shared
+    # with the widget extension has one PBXBuildFile per target, and handing
+    # the extension's to the app would list one build file in two phases.
+    app_build_for_ref = {bf.ref: bid for bid, bf in builds.items() if bid in app_phase_ids}
 
     used_ids = set(re.findall(r"\b[0-9A-F]{24}\b", original))
 
@@ -344,8 +396,8 @@ def main() -> int:
 
     new_build: dict[str, str] = {}
     for path, rid in new_ref.items():
-        if rid in build_for_ref:
-            new_build[path] = build_for_ref[rid]
+        if rid in app_build_for_ref:
+            new_build[path] = app_build_for_ref[rid]
         else:
             new_build[path] = make_id(f"buildFile:{path}", used_ids)
 
@@ -429,7 +481,14 @@ def main() -> int:
         f"fileRef = {new_ref[path]} /* {posixpath.basename(path)} */; }};"
         for path, bid in new_build.items()
     ]
-    build_entries += [b.raw for b in builds.values() if b.ref not in ref_path]
+    app_build_ids = set(new_build.values())
+    build_entries += [
+        b.raw for b in builds.values()
+        # A build file another target's phase still lists must survive even
+        # when its file is part of the app's managed subtree (the widget
+        # extension compiles the shared activity attributes too).
+        if b.id not in app_build_ids and (b.ref not in ref_path or b.id in other_phase_ids)
+    ]
 
     group_blocks = [render_group(g, g.children, labels) for g in groups.values()]
 
@@ -449,7 +508,7 @@ def main() -> int:
     text = text[:start] + "\n".join(group_blocks) + "\n" + text[end:]
     secs = split_sections(text)
 
-    start, end = secs["PBXSourcesBuildPhase"]
+    start, end = app_sources_phase(text, secs)
     body = text[start:end]
     opened = body.index("\t\t\tfiles = (\n") + len("\t\t\tfiles = (\n")
     closed = body.index("\t\t\t);", opened)
@@ -480,8 +539,9 @@ def validate(text: str, desired: list[str]) -> None:
     dirs = group_dirs(groups, root_id)
     owner_of = {child: gid for gid, g in groups.items() for child in g.children}
 
-    body = text[secs["PBXSourcesBuildPhase"][0]:secs["PBXSourcesBuildPhase"][1]]
-    entries = re.findall(r"^\t{4}([0-9A-F]{24}) /\* (.+?) in Sources \*/,?$", body, re.M)
+    start, end = app_sources_phase(text, secs)
+    entries = re.findall(r"^\t{4}([0-9A-F]{24}) /\* (.+?) in Sources \*/,?$",
+                         text[start:end], re.M)
     if len(entries) != len(desired):
         die(f"Sources phase has {len(entries)} entries but SwiftPM resolved {len(desired)}")
 

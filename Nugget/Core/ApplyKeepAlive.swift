@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import UIKit
 
-/// Why an apply was refused when the Always-location requirement is enabled.
+/// Why a run was refused when the Always-location requirement is enabled.
 ///
 /// Deliberately English, like the app's other `LocalizedError` descriptions:
 /// this text goes into the run log and into the bug report a user attaches.
@@ -14,19 +14,20 @@ enum ApplyLocationRequirementError: LocalizedError {
         case .alwaysRequired(let status):
             switch status {
             case .denied, .restricted:
-                return "Always Location permission is required to apply. Set Location to Always in Settings, or turn off “Require Always Location for apply” there."
+                return "Always Location permission is required to start a run. Set Location to Always in Settings, or turn off “Require Always Location for apply” there."
             default:
-                return "Always Location permission is required to apply. Grant Always access when prompted, then tap Apply again — or turn off “Require Always Location for apply” in Settings."
+                return "Always Location permission is required to start a run. Grant Always access when prompted, then try again — or turn off “Require Always Location for apply” in Settings."
             }
         }
     }
 }
 
-/// Keeps an apply run alive while the app is not on screen.
+/// Keeps a device-writing run alive while the app is not on screen.
 ///
-/// An apply is minutes of device I/O — a protective backup, a manifest rewrite,
-/// then a restore.  Three things can stop it when the user leaves the app, so
-/// this service owns all three for exactly the lifetime of the run:
+/// Both runs that write the device (apply and reset) are minutes of I/O — a
+/// protective backup, a manifest rewrite, then a restore.  Three things can
+/// stop a run when the user leaves the app, so this service owns all three for
+/// exactly the lifetime of the run:
 ///
 ///   1. `UIApplication.isIdleTimerDisabled` — the screen must not sleep midway
 ///      through a restore.  The previous value is restored on `finish`, so an
@@ -44,7 +45,7 @@ enum ApplyLocationRequirementError: LocalizedError {
 ///      cannot be granted, in which case the first two mechanisms still apply.
 ///
 /// Every choice here is scoped to `start`/`finish`.  There is no global switch
-/// that leaves the screen awake or the location icon on after an apply.
+/// that leaves the screen awake or the location icon on after a run.
 @MainActor
 final class ApplyKeepAlive: NSObject, ObservableObject {
     static let shared = ApplyKeepAlive()
@@ -87,7 +88,7 @@ final class ApplyKeepAlive: NSObject, ObservableObject {
     private var locationManager: CLLocationManager?
     private var locationUpdateCount = 0
 
-    /// Only the run that claimed the keepalive may release it.  A second apply
+    /// Only the run that claimed the keepalive may release it.  A second run
     /// rejected by `InFlightCall` still runs its own error path; without a
     /// token that path would stop the first run's keepalive.
     private var ownerToken: UUID?
@@ -98,17 +99,17 @@ final class ApplyKeepAlive: NSObject, ObservableObject {
 
     // MARK: - Lifecycle
 
-    /// Claim the keepalive for one apply.  Called from `GoldenNuggetEngine` just
+    /// Claim the keepalive for one run.  Called from `GoldenNuggetEngine` just
     /// before the run is reserved in `InFlightCall`; `finish` is its exact
     /// counterpart and is called on both the success and the failure path.
     ///
     /// Throws before claiming anything when the Always-location requirement is
-    /// on but unmet. This is the engine-side guard: the Apply button runs the
-    /// same preflight before its confirmation sheet, but a run must never
-    /// depend on a particular view having done so.
+    /// on but unmet. This is the engine-side guard: the Apply and Reset buttons
+    /// run the same preflight before their confirmation sheets, but a run must
+    /// never depend on a particular view having done so.
     @discardableResult
     func start() throws -> UUID {
-        // A rejected overlapping apply gets a token that owns nothing, so its
+        // A rejected overlapping run gets a token that owns nothing, so its
         // error path cannot release the keepalive held by the live run.
         guard !isApplying else { return UUID() }
         try requireAlwaysLocationForApply()
@@ -194,7 +195,7 @@ final class ApplyKeepAlive: NSObject, ObservableObject {
             // Only prompt when the requirement is on. The opt-out is a choice
             // to apply *without* background location, not to keep asking for it.
             if requireAlways {
-                log("requesting Always location so the apply can continue in the background")
+                log("requesting Always location so the run can continue in the background")
                 manager.requestAlwaysAuthorization()
             } else {
                 log("location keepalive skipped — opt-out enabled; relying on screen and background task")
@@ -232,7 +233,7 @@ final class ApplyKeepAlive: NSObject, ObservableObject {
         if enabled, isApplying { configureLocationKeepalive() }
     }
 
-    /// The preflight shared by the Apply button and by `start()`.
+    /// The preflight shared by the Apply/Reset buttons and by `start()`.
     ///
     /// Runs before the confirmation sheet so the system prompt is never a
     /// surprise. When the requirement is off this is a no-op; when it is on and
@@ -248,7 +249,7 @@ final class ApplyKeepAlive: NSObject, ObservableObject {
         if status == .notDetermined || status == .authorizedWhenInUse {
             ensureLocationManager().requestAlwaysAuthorization()
         }
-        log("apply requires Always Location; authorization is \(Self.locationName(status))")
+        log("run requires Always Location; authorization is \(Self.locationName(status))")
         throw ApplyLocationRequirementError.alwaysRequired(status)
     }
 
@@ -292,7 +293,7 @@ final class ApplyKeepAlive: NSObject, ObservableObject {
     }
 
     private func log(_ message: String) {
-        GoldenNuggetEngine.shared.log("apply keepalive: \(message)")
+        GoldenNuggetEngine.shared.log("run keepalive: \(message)")
     }
 }
 

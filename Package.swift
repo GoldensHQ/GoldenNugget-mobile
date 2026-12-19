@@ -45,6 +45,12 @@ let package = Package(
                 "scripts",
                 ".github",
                 "Vendor",
+                // The Live Activity widget extension is a separate binary
+                // target (WidgetExtension/ in xbuild.yml / project.yml); its
+                // sources must not leak into the app target.  The one file it
+                // shares with the app lives under Nugget/Core and is compiled
+                // here as usual.
+                "WidgetExtension",
                 // Build products are not sources or resources.  They have to be
                 // named: SwiftPM treats everything under the target path that is
                 // neither a source nor excluded as a resource, and a build tree

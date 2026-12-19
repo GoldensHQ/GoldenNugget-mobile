@@ -1,9 +1,9 @@
 // Regression harness for the pre-apply write plan.
 //
 // `ApplyPreview` compiles the current selection exactly as the engine will and
-// reports the pending writes, their sizes, and the conflict/time/storage
-// estimates the desktop shows before confirming.  Without a device, this
-// checks that the plan aggregates the same payloads the apply would deliver:
+// reports the pending writes, their sizes, and the time/storage estimates the
+// desktop shows before confirming.  Without a device, this checks that the
+// plan aggregates the same payloads the apply would deliver:
 //
 //   1  EMPTY       an untouched selection plans zero files and zero bytes.
 //   2  TWEAKS      the rows are exactly the compiled payloads, with sizes that
@@ -12,8 +12,7 @@
 //                  struct below iOS 27, the archive on 27+).
 //   4  SKIP SETUP  an enabled skip setup adds its payload rows ahead of the
 //                  tweaks.
-//   5  CONFLICTS   RTL + LTR both on reports exactly one conflict.
-//   6  ESTIMATES   the time estimate is `120 + n*8` seconds rounded up to a
+//   5  ESTIMATES   the time estimate is `120 + n*8` seconds rounded up to a
 //                  minute; the storage line reads the volume without crashing.
 //
 // Run:
@@ -23,7 +22,7 @@
 //       Nugget/Core/StatusBarModel.swift Nugget/Core/StatusBarArchive.swift \
 //       Nugget/Core/StatusBarSelection.swift Nugget/Core/SkipSetupCatalog.swift \
 //       Nugget/Core/SkipSetup.swift Nugget/Views/Extensions/Extensions.swift \
-//       Nugget/Core/TweakConflicts.swift Nugget/Core/ApplyPreview.swift \
+//       Nugget/Core/ApplyPreview.swift \
 //       scripts/apply-preview-check.swift > /tmp/previewcheck/main.swift \
 //     && xcrun swiftc -O /tmp/previewcheck/main.swift -o /tmp/previewcheck/check \
 //     && /tmp/previewcheck/check
@@ -46,7 +45,6 @@ do {
     check(preview.rows.isEmpty, "empty selection plans zero files")
     check(preview.totalBytes == 0, "empty selection plans zero bytes")
     check(preview.selectedCount == 0, "empty selection counts zero")
-    check(preview.conflicts.isEmpty, "empty selection has no conflicts")
     check(preview.notes.isEmpty, "empty selection has no notes")
 }
 
@@ -102,21 +100,7 @@ do {
           "skip setup rows come ahead of the tweaks")
 }
 
-// 5 — conflicts are surfaced in the plan.
-do {
-    var selection = TweakSelection()
-    selection.setOn(true, for: TweakCatalog.byID["RTL"]!)
-    selection.setOn(true, for: TweakCatalog.byID["LTR"]!)
-    let preview = try ApplyPreview.build(selection: selection,
-                                         statusBar: StatusBarSelection(),
-                                         skipSetupEnabled: false,
-                                         deviceVersion: "27.0", isIPhone: true)
-    check(preview.conflicts.count == 1, "RTL + LTR reports exactly one conflict")
-    check(preview.conflicts.first?.description.contains("Both layout directions") == true,
-          "conflict description names the contradiction")
-}
-
-// 6 — the desktop's estimates.
+// 5 — the desktop's estimates.
 do {
     check(ApplyPreview.timeEstimate(total: 0) == "≈ 2 min", "time estimate floors at one selection")
     check(ApplyPreview.timeEstimate(total: 7) == "≈ 3 min", "time estimate rounds half up")

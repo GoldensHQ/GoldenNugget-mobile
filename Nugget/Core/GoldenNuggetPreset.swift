@@ -35,6 +35,9 @@ struct GoldenNuggetPreset {
         let ignoredPayloadKeys: [String]
         var templatePaths: [String] = []
         var templateStates: [[String: [String: Any]]] = []
+        /// The `themes` array of an `IconThemes` entry, kept raw so the import
+        /// can decide whether this port has a store to put them in.
+        var themeEntries: [[String: Any]] = []
     }
 
     struct Metadata {
@@ -111,7 +114,9 @@ struct GoldenNuggetPreset {
             if let nested = value as? [String: Any] {
                 multi = nested.compactMapValues(tweakValue)
             }
-            let consumed: Set<String> = ["type", "enabled", "value"]
+            let consumed: Set<String> = key == "IconThemes"
+                ? ["type", "enabled", "value", "themes"]
+                : ["type", "enabled", "value"]
             return Entry(id: key,
                          type: entry["type"] as? String ?? "?",
                          enabled: boolValue(entry["enabled"]) ?? false,
@@ -119,7 +124,8 @@ struct GoldenNuggetPreset {
                          multiValues: multi,
                          ignoredPayloadKeys: entry.keys.filter { !consumed.contains($0) }.sorted(),
                          templatePaths: entry["templates"] as? [String] ?? [],
-                         templateStates: entry["tweak_states"] as? [[String: [String: Any]]] ?? [])
+                         templateStates: entry["tweak_states"] as? [[String: [String: Any]]] ?? [],
+                         themeEntries: entry["themes"] as? [[String: Any]] ?? [])
         }
     }
 
@@ -162,6 +168,9 @@ struct TweakImportReport {
     var skippedIncompatible: [String] = []
     var skippedUnknown: [String] = []
     var ignoredPayload: [(id: String, keys: [String])] = []
+    /// Entries whose payload was present but could not be stored (a preset
+    /// naming an icon file that is gone, for example).
+    var failed: [(id: String, reason: String)] = []
     var metadataLine: String = ""
 
     /// The block written into the run log.
@@ -184,6 +193,9 @@ struct TweakImportReport {
         for item in ignoredPayload {
             out.append("  note: \(item.id) carries \(item.keys.joined(separator: ", ")) — "
                 + "not representable here, ignored")
+        }
+        for item in failed {
+            out.append("  could not apply \(item.id): \(item.reason)")
         }
         return out
     }
@@ -223,7 +235,7 @@ enum GoldenNuggetPresetImport {
             + "not carried by a preset (the reference's own `templates` entry is a "
             + "list of asset names this port has no store for)",
         "StatusBar": "Status Bar — its overrides are edited on the Status Bar page and are not carried by a tweak preset",
-        "IconThemes": "Icon Themes — needs the icon asset store",
+        "IconThemes": "Icon Themes are managed on the Icon Themes page, not carried by this import",
         "ClearScreenTimeAgentPlist": "daemons page — a NullifyFileTweak writing an empty plist",
     ]
 
@@ -261,11 +273,16 @@ enum GoldenNuggetPresetImport {
         selection.daemonModificationsEnabled = entry.enabled
     }
 
+    /// - Parameter iconThemes: stores a preset's `IconThemes` entry when the
+    ///   host has an icon store. Passed as a closure rather than the store type
+    ///   so this file stays compilable in the offline preset harness, which
+    ///   does not build the app's filesystem-backed store.
     @discardableResult
     static func apply(_ preset: GoldenNuggetPreset,
                       to selection: inout TweakSelection,
                       deviceVersion: String,
-                      isIPhone: Bool, deviceModel: String = "", hiddenTweakIDs: Set<String> = []) -> TweakImportReport {
+                      isIPhone: Bool, deviceModel: String = "", hiddenTweakIDs: Set<String> = [],
+                      iconThemes: (([[String: Any]]) throws -> Int)? = nil) -> TweakImportReport {
         var report = TweakImportReport()
         report.metadataLine = preset.metadata.summary
 
@@ -279,6 +296,19 @@ enum GoldenNuggetPresetImport {
             if entry.id == "Daemons" {
                 applyDaemons(entry, to: &selection)
                 report.applied.append(entry.id)
+                continue
+            }
+            if entry.id == "IconThemes" {
+                guard let iconThemes else {
+                    report.skippedUnported.append((entry.id, unported[entry.id] ?? ""))
+                    continue
+                }
+                do {
+                    let count = try iconThemes(entry.themeEntries)
+                    report.applied.append("IconThemes (\(count) theme(s))")
+                } catch {
+                    report.failed.append((entry.id, error.localizedDescription))
+                }
                 continue
             }
             guard let spec = TweakCatalog.byID[entry.id] else {

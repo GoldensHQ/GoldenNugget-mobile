@@ -417,7 +417,8 @@ struct TweaksView: View {
             let report = GoldenNuggetPresetImport.apply(preset, to: &selection,
                                                         deviceVersion: identity.version,
                                                         isIPhone: identity.isIPhone, deviceModel: identity.productType,
-                                                        hiddenTweakIDs: HotLoadService.shared.currentPolicy.hiddenTweakIDs)
+                                                        hiddenTweakIDs: HotLoadService.shared.currentPolicy.hiddenTweakIDs,
+                                                        iconThemes: { try IconThemesStore.shared.applyPreset(themes: $0) })
             // The log is the durable half of the report: the sheet can be
             // dismissed, the run log cannot.
             for line in report.logLines { GoldenNuggetEngine.shared.log(line) }

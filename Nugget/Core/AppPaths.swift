@@ -69,6 +69,16 @@ enum AppPaths {
     static let posterBoardFetchRoot = URL.documents
         .appendingPathComponent("PosterBoardFetch", conformingTo: .data)
 
+    /// `<Documents>/IconThemes/` — the persistent icon store.
+    ///
+    /// The desktop keeps the same folder under its app-data location
+    /// (`src/tweaks/icon_themes/icon_themes_tweak.py: persistent_themes_dir`):
+    /// an icon picked once must stay available for every later apply and for
+    /// preset export, so the original picker location is never referenced
+    /// again. The index of themed apps lives beside the PNGs in `themes.json`.
+    static let iconThemesDirectory = URL.documents
+        .appendingPathComponent("IconThemes", conformingTo: .data)
+
     /// `<Documents>/Templates/Work/` — where a `.batter` template's tree is
     /// unpacked before its options rewrite it and the result becomes payloads.
     ///
@@ -93,4 +103,17 @@ enum AppPaths {
     static func deviceDir(backupRoot: URL, udid: String) -> URL {
         backupRoot.appendingPathComponent(udid)
     }
+
+    /// `<Documents>/GoldenNugget/Crash/last-crash.txt` — the one report the
+    /// next launch reads and shows.
+    ///
+    /// Under `Documents/GoldenNugget/`, beside the apply history, so both of
+    /// the app's own records live in one folder. In `Documents` rather than a
+    /// caches directory because iOS may purge caches at any moment: this file
+    /// is written by a dying process for a launch that has not happened yet,
+    /// and losing it would lose the only explanation of the crash.
+    static let crashReport = URL.documents
+        .appendingPathComponent("GoldenNugget", isDirectory: true)
+        .appendingPathComponent("Crash", isDirectory: true)
+        .appendingPathComponent("last-crash.txt")
 }

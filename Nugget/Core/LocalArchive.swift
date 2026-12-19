@@ -14,7 +14,15 @@ enum LocalArchive {
     /// Unpack every safe file and directory entry of a ZIP into `destination`.
     /// `__MACOSX` and `.DS_Store` entries are skipped, and symlinks/escaping
     /// paths are ignored.
-    static func extractZip(archiveURL: URL, to destination: URL) throws {
+    ///
+    /// `maxEntries` / `maxUncompressedBytes` are an optional preflight for
+    /// callers that unpack something they did not author (an icon pack from a
+    /// catalog): the desktop runs the same check in
+    /// `archive_safety.checked_members` before extracting a pack. The defaults
+    /// keep the existing callers' behaviour unchanged.
+    static func extractZip(archiveURL: URL, to destination: URL,
+                           maxEntries: Int? = nil,
+                           maxUncompressedBytes: UInt64? = nil) throws {
         #if canImport(ZIPFoundation)
         let archive: Archive
         do {
@@ -22,6 +30,20 @@ enum LocalArchive {
         } catch {
             throw GoldenNuggetError("Could not unpack \(archiveURL.lastPathComponent): "
                 + error.localizedDescription)
+        }
+        var entryCount = 0
+        var total: UInt64 = 0
+        for entry in archive {
+            entryCount += 1
+            if let maxEntries, entryCount > maxEntries {
+                throw GoldenNuggetError("The archive has too many entries to import safely.")
+            }
+            if let maxUncompressedBytes {
+                total += UInt64(max(0, entry.uncompressedSize))
+                if total > maxUncompressedBytes {
+                    throw GoldenNuggetError("The archive expands beyond the import limit.")
+                }
+            }
         }
         let fm = FileManager.default
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)

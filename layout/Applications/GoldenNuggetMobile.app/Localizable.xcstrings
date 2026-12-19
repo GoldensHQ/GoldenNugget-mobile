@@ -5486,28 +5486,6 @@
         }
       }
     },
-    "Conflicts": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conflicts"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "冲突"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "衝突"
-          }
-        }
-      }
-    },
     "Connect this iPhone over USB and tap Trust, then open GoldenNugget on the computer — iOS → “GoldenNugget Mobile Helper”. It installs the app and sends the pairing file itself.": {
       "localizations": {
         "en": {
@@ -6952,6 +6930,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "詳細的記憶體記錄可能使介面變慢，並占用額外的記憶體和儲存空間。此功能用於疑難排解，不能加快裝置執行速度。"
+          }
+        }
+      }
+    },
+    "Details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Details"
           }
         }
       }
@@ -9485,6 +9473,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "離散"
+          }
+        }
+      }
+    },
+    "Dismiss": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Dismiss"
           }
         }
       }
@@ -23817,6 +23815,16 @@
         }
       }
     },
+    "Resetting…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Resetting…"
+          }
+        }
+      }
+    },
     "Resize iPhone Apps on Other Displays": {
       "comment": "Registry display text. Keep IDs, paths and stored values in the source language.",
       "localizations": {
@@ -30644,6 +30652,16 @@
         }
       }
     },
+    "The app crashed last time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "The app crashed last time"
+          }
+        }
+      }
+    },
     "The apparent depth between layers of a picture.": {
       "comment": "Registry display text. Keep IDs, paths and stored values in the source language.",
       "localizations": {
@@ -31820,28 +31838,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "這些是控制開關，並非修復措施。對真實的 iOS 27 裝置使用「強制部分復原」，預期會在復原階段失敗，因為合成的清單不含網域註冊資訊。"
-          }
-        }
-      }
-    },
-    "These settings contradict each other. The later tweak wins on the device, so the result may not be what the list suggests.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These settings contradict each other. The later tweak wins on the device, so the result may not be what the list suggests."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这些设置相互冲突。设备上后执行的调整项会覆盖前者，因此结果可能与列表显示不同。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這些設定互相衝突。裝置上後執行的調整項會覆寫前者，因此結果可能與列表顯示不同。"
           }
         }
       }

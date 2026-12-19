@@ -121,7 +121,7 @@ settings:
     CODE_SIGN_IDENTITY: Apple Development
     DEVELOPMENT_TEAM: L7HX85L6GU
     CURRENT_PROJECT_VERSION: 15
-    MARKETING_VERSION: 10.0
+    MARKETING_VERSION: 10.1
     # The app icon is an Icon Composer document (`Assets.xcassets/AppIcon.icon`),
     # not loose PNGs: it layers one glass image over an `automatic-gradient`
     # fill, and actool expands that into the light/dark/tintable renditions the
@@ -230,6 +230,11 @@ targets:
       # (Nugget/Core/NeoSpring.swift), so WebKit has to be linked. It is a
       # system framework, so it is linked, not embedded.
       - sdk: WebKit.framework
+      # The Live Activity widget: the Dynamic Island face of an apply or
+      # reset. Embedded, because ActivityKit renders a Live Activity from a
+      # widget extension, never from the app itself.
+      - target: GoldenNuggetRunWidget
+        embed: true
       # EMProxy is deliberately NOT listed here.  It reaches the app through the
       # `Minimuxer` package (`.binaryTarget(name: "EMProxy", …)` in
       # Vendor/Package.swift) and SwiftPM embeds the dynamic slice itself; listing
@@ -250,6 +255,34 @@ targets:
           - "@executable_path/Frameworks"
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         PROVISIONING_PROFILE_SPECIFIER: ""
+
+  # The Live Activity widget extension.  Two targets compile
+  # Nugget/Core/RunActivityAttributes.swift: this one draws the activity,
+  # the app requests and feeds it.  Keep this target's sources outside
+  # `Nugget`'s own entries otherwise -- scripts/sync-pbxproj-sources.py
+  # reconciles the app target from Package.swift and only the app's Sources
+  # phase is its business.
+  GoldenNuggetRunWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: WidgetExtension
+      # Shared with the app on purpose -- one declaration, two binaries.
+      - path: Nugget/Core/RunActivityAttributes.swift
+    settings:
+      base:
+        INFOPLIST_FILE: WidgetExtension/Info.plist
+        # The base settings name every product GoldenNuggetMobile, but the
+        # extension's Info.plist declares CFBundleExecutable =
+        # GoldenNuggetRunWidget.  Without this the appex ships a binary called
+        # GoldenNuggetMobile and signing fails on the missing executable.
+        PRODUCT_NAME: GoldenNuggetRunWidget
+        PRODUCT_BUNDLE_IDENTIFIER: com.goldenshq.goldennuggetmobile.RunWidget
+        # The app's entitlements are not the extension's: a widget has no
+        # business asking for the app's IOKit access.
+        CODE_SIGN_ENTITLEMENTS: ""
+        # An app extension links only extension-safe API.
+        APPLICATION_EXTENSION_API_ONLY: YES
 
 schemes:
   GoldenNuggetMobile:

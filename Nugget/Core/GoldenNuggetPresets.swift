@@ -126,7 +126,8 @@ enum GoldenNuggetPresets {
     @discardableResult
     static func save(_ name: String, selection: TweakSelection,
                      deviceModel: String, iosVersion: String,
-                     description: String = "", tags: [String] = []) -> Bool {
+                     description: String = "", tags: [String] = [],
+                     iconThemes: [[String: Any]]? = nil) -> Bool {
         do {
             try FileManager.default.createDirectory(at: presetsDirectory,
                                                     withIntermediateDirectories: true)
@@ -137,7 +138,8 @@ enum GoldenNuggetPresets {
                                          iosVersion: iosVersion,
                                          description: description,
                                          tags: tags,
-                                         createdAt: existing),
+                                         createdAt: existing,
+                                         iconThemes: iconThemes),
                 options: [.prettyPrinted, .sortedKeys])
             try data.write(to: fileURL(for: name), options: .atomic)
             return true
@@ -171,7 +173,8 @@ enum GoldenNuggetPresets {
                          iosVersion: String,
                          description: String,
                          tags: [String],
-                         createdAt: Int?) -> [String: Any] {
+                         createdAt: Int?,
+                         iconThemes: [[String: Any]]? = nil) -> [String: Any] {
         var tweaks: [String: Any] = [:]
         // allWithDaemons, not all: the daemons live in a separate catalog
         // collection, so iterating `all` would write a preset that silently
@@ -213,6 +216,17 @@ enum GoldenNuggetPresets {
             }
         }
         tweaks["Daemons"] = ["type": "AdvancedPlistTweak", "enabled": selection.daemonModificationsEnabled, "value": daemonValues]
+
+        // `IconThemesTweak` is not a registry row: its list lives in
+        // `IconThemesStore`. An explicit array (even an empty one) is written
+        // so loading the preset restores exactly that list; nil omits the entry
+        // and is what the autosave passes, since the store is already durable
+        // and an autosave load must not wipe it.
+        if let iconThemes {
+            tweaks["IconThemes"] = ["type": "IconThemesTweak",
+                                   "enabled": !iconThemes.isEmpty,
+                                   "themes": iconThemes]
+        }
 
         let now = Int(Date().timeIntervalSince1970)
         let metadata: [String: Any] = [
@@ -415,10 +429,12 @@ enum GoldenNuggetPresets {
     @discardableResult
     static func saveLastApplied(selection: TweakSelection,
                                 deviceModel: String,
-                                iosVersion: String) -> Bool {
+                                iosVersion: String,
+                                iconThemes: [[String: Any]]? = nil) -> Bool {
         save(lastAppliedName, selection: selection,
              deviceModel: deviceModel, iosVersion: iosVersion,
-             description: "Internal rollback snapshot", tags: ["internal"])
+             description: "Internal rollback snapshot", tags: ["internal"],
+             iconThemes: iconThemes)
     }
 
     /// Whether a previous successful apply is available to roll back to.

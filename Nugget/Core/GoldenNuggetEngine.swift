@@ -242,6 +242,7 @@ class GoldenNuggetEngine {
         posterBoard: PosterBoardSelection,
         statusBar: StatusBarSelection,
         templates: TemplateSelection,
+        iconThemes: IconThemesSelection = .init(),
         deviceVersion: String,
         isIPhone: Bool,
         deviceModel: String = "",
@@ -268,6 +269,7 @@ class GoldenNuggetEngine {
                                          posterBoard: posterBoard,
                                          statusBar: statusBar,
                                          templates: templates,
+                                         iconThemes: iconThemes,
                                          deviceVersion: deviceVersion,
                                          isIPhone: isIPhone, deviceModel: deviceModel, communityPayloads: communityPayloads)
             }
@@ -277,7 +279,8 @@ class GoldenNuggetEngine {
             // does not carry a full identity; the snapshot is internal metadata.
             _ = GoldenNuggetPresets.saveLastApplied(selection: selection,
                                                     deviceModel: deviceModel.isEmpty ? (isIPhone ? "iPhone" : "iPad") : deviceModel,
-                                                    iosVersion: deviceVersion)
+                                                    iosVersion: deviceVersion,
+                                                    iconThemes: iconThemes.themes.map(\.dictionary))
             if let entry = communityPresetEntry {
                 do { try GoldenNuggetPresets.attachTemplates(entry, to: GoldenNuggetPresets.lastAppliedName) }
                 catch { log("Template rollback snapshot could not be saved: \(error.localizedDescription)") }
@@ -294,6 +297,7 @@ class GoldenNuggetEngine {
         posterBoard: PosterBoardSelection,
         statusBar: StatusBarSelection,
         templates: TemplateSelection,
+        iconThemes: IconThemesSelection,
         deviceVersion: String,
         isIPhone: Bool,
         deviceModel: String = "",
@@ -314,6 +318,7 @@ class GoldenNuggetEngine {
         if posterBoard.isActive { features.insert("PosterBoard") }
         if statusBar.isActive { features.insert("Status Bar") }
         if templates.isActive || !communityPayloads.isEmpty { features.insert("Templates") }
+        if iconThemes.isActive { features.insert("Icon Themes") }
         try safety.requireAllowed(features: features)
         try safety.validateCommunity(communityPayloads)
         for warning in safety.warnings(for: selection) + safety.warnings(forFeatures: features) { log("HotLoad warning: \(warning)") }
@@ -325,6 +330,11 @@ class GoldenNuggetEngine {
                                              forcedDaemonKeys: safety.forcedDaemonKeys)
 
         let tweakPayloads = try TweakCompiler.merging(community: communityPayloads, builtIn: compiled.payloads, deviceVersion: deviceVersion)
+
+        // The WebClip files are plain HomeDomain payloads, so they are compiled
+        // here with everything else: a missing icon has to be known before the
+        // backup starts, not discovered halfway through the restore.
+        let iconDelivery = iconThemes.delivery()
 
         // The status bar is built here, on the version the page already read, and
         // for the same reason the plist compile is: a payload that cannot be built
@@ -378,15 +388,24 @@ class GoldenNuggetEngine {
         }
 
         guard !tweakPayloads.isEmpty || !skipSetup.payloads.isEmpty || posterBoard.isActive
-                || statusBar.isActive || templates.usesDomains || !posterKitOptions.isEmpty else {
+                || statusBar.isActive || templates.usesDomains || !posterKitOptions.isEmpty
+                || !iconDelivery.isEmpty else {
             throw GoldenNuggetError("Nothing to apply: no tweak is enabled (or every enabled one "
                 + "was skipped), skip setup is off, the status bar is untouched, there is "
-                + "nothing selected on the PosterBoard page, and no template delivers through a "
-                + "backup domain.")
+                + "nothing selected on the PosterBoard or Icon Themes pages, and no template "
+                + "delivers through a backup domain.")
         }
         log("Tweaks: \(tweakPayloads.count) file(s) from \(compiled.locations.count) plist(s)")
         for location in compiled.locations { log("  → \(location.rawValue)") }
         for item in compiled.skipped { log("  ⚠️ skipped \(item.label): \(item.reason)") }
+        if iconThemes.isActive {
+            log("Icon themes: \(iconThemes.describe) → \(iconDelivery.payloads.count) file(s)")
+            for payload in iconDelivery.payloads.prefix(12) { log("  → \(payload.label)") }
+            if iconDelivery.payloads.count > 12 { log("  … and \(iconDelivery.payloads.count - 12) more") }
+            for bundleID in iconDelivery.skipped {
+                log("  ⚠️ skipped \(bundleID): no icon file or invalid bundle id")
+            }
+        }
         if !skipSetup.payloads.isEmpty {
             log("Skip setup: \(skipSetup.payloads.count) file(s) ahead of the tweaks")
             for payload in skipSetup.payloads { log("  → \(payload.label)") }
@@ -490,7 +509,7 @@ class GoldenNuggetEngine {
         // is skipped on this path.
         if ApplyMethodSettings.current == .hotd0g {
             let payloads = Hotd0g.payloadsForWrite(
-                skipSetup.payloads + tweakPayloads + statusBarPayloads)
+                skipSetup.payloads + tweakPayloads + statusBarPayloads + iconDelivery.payloads)
             guard !payloads.isEmpty else {
                 throw GoldenNuggetError("Nothing to apply: no tweak is enabled.")
             }
@@ -687,7 +706,7 @@ class GoldenNuggetEngine {
         // before the wallpapers — and it only actually matters for the two
         // skip-setup files, which land in the order they are appended.
         let payloads = skipSetup.payloads + tweakPayloads + statusBarPayloads
-            + posterBoardPayloads + templatePayloads + posterKitPayloads
+            + iconDelivery.payloads + posterBoardPayloads + templatePayloads + posterKitPayloads
 
         // Wallpapers-only run in direct Hotd0g mode: the injection already happened
         // and it resprings on its way out, so running the backup/restore tail here
@@ -1057,7 +1076,24 @@ class GoldenNuggetEngine {
     /// page as the user had it — the reset is of the *device*, and the selection
     /// is what would put the tweaks back.
     func resetPages(pages: Set<ResetPage>) async throws {
-        try await loggedRun("page reset") { try await resetPagesRun(pages: pages) }
+        // The same keepalive an apply claims, for the same reason: a reset is
+        // also minutes of device I/O (a protective backup on iOS 27, then the
+        // restore), and it must not be suspended because the user left the
+        // app. Claimed before `loggedRun` reserves the run so an overlapping
+        // call rejected by `InFlightCall` cannot leave this run's screen awake
+        // without an owner. `start()` is also the last guard for the
+        // Always-location requirement; the home page runs the same preflight
+        // before it opens the page picker.
+        let keepAliveToken = try await MainActor.run {
+            try ApplyKeepAlive.shared.start()
+        }
+        do {
+            try await loggedRun("page reset") { try await resetPagesRun(pages: pages) }
+        } catch {
+            await MainActor.run { ApplyKeepAlive.shared.finish(token: keepAliveToken) }
+            throw error
+        }
+        await MainActor.run { ApplyKeepAlive.shared.finish(token: keepAliveToken) }
     }
 
     private func resetPagesRun(pages: Set<ResetPage>) async throws {
@@ -1165,12 +1201,11 @@ class GoldenNuggetEngine {
                     + ". A full protective backup is required for the files Hotd0g cannot write.")
             }
             log("Reset succeeded: \(written) payload(s) written via Hotd0g.")
-            let resprung = await MainActor.run { NeoSpring.trigger() }
-            if resprung {
-                log("Respring triggered.")
-            } else {
-                log("Reboot/respring the device so the changes take effect.")
-            }
+            // The respring is the view's job, exactly as it is after an apply:
+            // it owns the success alert, gives it two seconds on screen and
+            // also resprings from the alert's buttons. Triggering here as well
+            // would respring twice.
+            log("Reboot/respring the device so the changes take effect.")
             return
         }
 

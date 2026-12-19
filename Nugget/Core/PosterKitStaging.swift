@@ -28,8 +28,7 @@ enum PosterKitStaging {
 
     /// The plist scalar kinds `plistlib` distinguishes by `type()`: a bool is
     /// not an int, an int is not a float, and the XML round-trip keeps them
-    /// apart (`TweakConflicts.plistValueEquals` documents the same split for
-    /// preference values).
+    /// apart.
     private enum ScalarKind: Equatable {
         case bool, int, double, string
     }
@@ -99,8 +98,7 @@ enum PosterKitStaging {
     }
 
     /// The kind a decoded plist value carries, mirroring `type()` in Python:
-    /// `NSNumber`'s boolean/integer/real split (`TweakConflicts.numberKind`)
-    /// and `NSString` for strings.
+    /// `NSNumber`'s boolean/integer/real split and `NSString` for strings.
     private static func kind(_ value: Any?) -> ScalarKind? {
         guard let value else { return nil }
         guard let number = value as? NSNumber else {

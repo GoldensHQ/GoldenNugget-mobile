@@ -122,6 +122,13 @@ silently dropped.
 > wallpapers ("device-specific and heavy, so they must not travel with a preset"), so there
 > is nothing in a preset to carry. The reason text now points at the PosterBoard page
 > rather than at a missing port.
+>
+> **Amended 2026-12-19:** **Icon Themes is now ported** — the persistent icon store,
+> WebClip payload generation and reset, pack import from a folder or ZIP, the online pack
+> browser, the installed-app picker (the gateway's `installedApps()`), the page, the apply
+> preview, and preset save/load. See `docs/icon-themes-port.md`. The row above stays for
+> the record; the only desktop detail left out is the per-app icon artwork in the app
+> list, which needs SpringBoard's icon service.
 
 ---
 
@@ -442,7 +449,10 @@ Home page **Reset Tweaks** → a sheet to pick pages → resets the **device**
 (Springboard / Internal / Daemons); semantics, the file set and the per-branch null are in
 §2.4. The reference does nothing when OK is pressed with no page ticked, so this sheet's
 confirm button is disabled until something is. It runs on **iOS 27 as well as iOS 26**, with
-no original-value capture on either — the sheet states that on screen.
+no original-value capture on either — the sheet states that on screen. After the picker
+confirms, the run reports through the same progress block (elapsed time, percentage, ETA),
+**Stop run**, success alert and crash-report sheet as Apply, and it claims the same
+background keepalive; the two buttons are disabled against each other while either runs.
 
 ### 4.2 Importing `autosave.json`
 

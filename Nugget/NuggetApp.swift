@@ -4,6 +4,11 @@ import Minimuxer
 @main
 struct GoldenNuggetApp: App {
     init() {
+        // First: a crash reporter installed after other launch work would miss
+        // exactly the crashes that happen during it. It only writes a report;
+        // the home page reads it back on the next launch.
+        CrashReporter.install()
+
         // Development mode's logging switch, applied at launch rather than when the
         // settings page is opened: it governs the protocol half of every run, and a
         // stored preference that only took effect once the user visited a page would

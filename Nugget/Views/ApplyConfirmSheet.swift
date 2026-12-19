@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// The pre-apply confirmation the desktop shows before a device is touched:
-/// the summary, the storage and battery warnings, the conflict list and the
-/// file preview, with the reference's "Apply" / "Cancel" pair.
+/// the summary, the storage and battery warnings and the file preview, with
+/// the reference's "Apply" / "Cancel" pair.
 ///
 /// The reference builds this in `main_window_mixins.py` (`_build_summary` and
 /// its `_storage_warning_line` / `_battery_warning_line` / `_storage_estimate_line`
@@ -48,17 +48,6 @@ struct ApplyConfirmSheet: View {
                         ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
                             NativeSafetyNote(warning)
                         }
-                    }
-                }
-
-                if !preview.conflicts.isEmpty {
-                    Section("Conflicts") {
-                        ForEach(preview.conflicts) { conflict in
-                            Label(conflict.description, systemImage: "exclamationmark.triangle.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(.red)
-                        }
-                        NativeSafetyNote("These settings contradict each other. The later tweak wins on the device, so the result may not be what the list suggests.")
                     }
                 }
 

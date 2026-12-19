@@ -482,14 +482,23 @@ struct WallpaperFrames {
 /// Turns preview bytes into frames a card can cycle.
 ///
 /// ImageIO, and downscale-then-decode rather than decode-then-resize: these are
-/// wallpaper loops published at phone-and-tablet resolution, and a hundred full
-/// size frames of one is tens of megabytes. The caps below are what a card
-/// actually shows — a quarter of a phone's width, 24 frames, 260 px on the long
-/// edge — and they are what make a screenful of them affordable.
+/// wallpaper loops published at phone-and-tablet resolution, and a full size
+/// frameset of one is tens of megabytes.
+///
+/// The caps below are sized for the card that shows them: one wallpaper at a
+/// time, filling a phone's width. 260 px was a thumbnail's cap and reads blurry
+/// at that size; 900 px is sharp on a phone and still a downscale for the
+/// tablet-resolution loops. The frame cap is the memory half of the trade: a
+/// 900 px portrait frame is about 1.5 MB decoded, so 24 of them are ~36 MB per
+/// card, and the pager keeps two or three cards alive.
 enum WallpaperFrameDecoder {
     /// Longest edge of a decoded frame, in pixels.
-    static let maxPixelSize = 260
+    static let maxPixelSize = 900
     /// Frames kept from one animation.
+    ///
+    /// More than this is spread across the whole loop rather than cut off its
+    /// end: a preview that only keeps its opening frames plays the intro again
+    /// and again, which on a near-static intro reads as a frozen preview.
     static let maxFrames = 24
     /// Floor and ceiling on a frame's own delay.
     ///
@@ -520,15 +529,32 @@ enum WallpaperFrameDecoder {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ] as CFDictionary
 
+        // Which source frames become the kept set. Every frame when the
+        // animation fits under the cap; otherwise an even spread from the first
+        // frame to the last. Taking the first `maxFrames` instead was the reason
+        // a long preview could look frozen: many wallpapers open with a
+        // near-static intro, so the kept prefix looped over frames that barely
+        // differ. The spread keeps the whole motion, at a lower frame rate.
+        let indices: [Int]
+        if count <= maxFrames {
+            indices = Array(0..<count)
+        } else {
+            indices = (0..<maxFrames).map { $0 * (count - 1) / (maxFrames - 1) }
+        }
+
         var images: [UIImage] = []
         var delays: [TimeInterval] = []
-        for index in 0..<min(count, maxFrames) {
+        for (position, index) in indices.enumerated() {
             guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, index, options) else {
                 continue
             }
-            let delay = delay(of: source, at: index)
+            // A sampled frame carries the time of every frame it skipped, so
+            // the loop's length and speed stay the file's even though most of
+            // its frames were dropped. The last one runs to the end.
+            let next = position + 1 < indices.count ? indices[position + 1] : count
+            let delay = (index..<next).reduce(TimeInterval(0)) { $0 + delay(of: source, at: $1) }
             images.append(UIImage(cgImage: cgImage))
-            delays.append(delay)
+            delays.append(min(max(delay, delayRange.lowerBound), delayRange.upperBound))
         }
         guard !images.isEmpty else { return nil }
         // A single frame is a still, and a still's duration is zero so
@@ -542,16 +568,24 @@ enum WallpaperFrameDecoder {
     /// `Unclamped` first, then the plain value: browsers and ImageIO disagree
     /// about which one is written, and a file with only the clamped field is
     /// common enough that reading only that one leaves a chunk of the catalog
-    /// animating at whatever the encoder chose.
+    /// animating at whatever the encoder chose. But only a *positive* unclamped
+    /// value wins: some encoders write 0 there and the real delay in
+    /// `DelayTime`, and a `??` would keep the zero and play that frame at the
+    /// 0.01 s floor while the rest of the loop holds on the few slow frames.
     private static func delay(of source: CGImageSource, at index: Int) -> TimeInterval {
         let fallback: TimeInterval = 0.1
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil)
                 as? [CFString: Any],
               let gif = properties[kCGImagePropertyGIFDictionary] as? [CFString: Any]
         else { return fallback }
-        let raw = gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double
-            ?? gif[kCGImagePropertyGIFDelayTime] as? Double
-            ?? fallback
+        let unclamped = gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double
+        let clamped = gif[kCGImagePropertyGIFDelayTime] as? Double
+        let raw: Double
+        if let unclamped, unclamped > 0 {
+            raw = unclamped
+        } else {
+            raw = clamped ?? fallback
+        }
         return min(max(raw, delayRange.lowerBound), delayRange.upperBound)
     }
 }
