@@ -31,6 +31,9 @@ struct FirstRunView: View {
     @State private var tunnel: TunnelStep = .unchecked
     /// Whether a usable pairing record is in place.
     @State private var pairingReady = PairingRecord.onDisk() != nil
+    /// Why the record on disk was refused, when it is a classic lockdown one;
+    /// the slide then says "re-pair" instead of "no record yet".
+    @State private var pairingRepairReason = PairingRecord.repairReasonOnDisk()
     @State private var showPairingImporter = false
     @State private var errorText: String?
     @State private var profileCopied = false
@@ -101,6 +104,7 @@ struct FirstRunView: View {
         }
         .task {
             pairingReady = PairingRecord.onDisk() != nil
+            pairingRepairReason = PairingRecord.repairReasonOnDisk()
             await probe()
         }
         // Coming back from Settings is when a tunnel that was just switched on
@@ -243,7 +247,8 @@ struct FirstRunView: View {
                          destination: 1)
                 stepCard(number: 2, title: "Pairing", done: pairingReady,
                          working: wirelessPair.isRunning,
-                         status: pairingReady ? "Pairing record in place" : "No pairing record yet",
+                         status: pairingReady ? "Pairing record in place"
+                             : (pairingRepairReason != nil ? "Re-pair required" : "No pairing record yet"),
                          destination: 2)
                 NativeNote("The PC version does step 2 for you — plug this iPhone in over USB and open GoldenNugget's “Mobile Helper”.")
                 NativeNote("If the tunnel was connected after the app started, close and reopen GoldenNugget once.")
@@ -301,7 +306,11 @@ struct FirstRunView: View {
         {
             VStack(alignment: .leading, spacing: 12) {
                 statusPill(done: pairingReady, working: wirelessPair.isRunning,
-                           text: pairingReady ? "Pairing record in place" : "No pairing record yet")
+                           text: pairingReady ? "Pairing record in place"
+                               : (pairingRepairReason != nil ? "Re-pair required" : "No pairing record yet"))
+                if let pairingRepairReason, !wirelessPair.isRunning {
+                    NativeNote(pairingRepairReason)
+                }
                 if wirelessPair.isRunning {
                     wirelessCard
                 } else {
@@ -361,7 +370,8 @@ struct FirstRunView: View {
                          destination: 1)
                 stepCard(number: 2, title: "Pairing", done: pairingReady,
                          working: wirelessPair.isRunning,
-                         status: pairingReady ? "Pairing record in place" : "No pairing record yet",
+                         status: pairingReady ? "Pairing record in place"
+                             : (pairingRepairReason != nil ? "Re-pair required" : "No pairing record yet"),
                          destination: 2)
                 NativeNote("Finish also starts copying this device's photos and videos in the background — “Restore media” on the home page puts it back after a reset.")
                 if !canFinish {
@@ -543,6 +553,7 @@ struct FirstRunView: View {
             let record = try PairingRecord.accept(contentsOf: url)
             PairingRecord.persist(record)
             pairingReady = true
+            pairingRepairReason = nil
             GoldenNuggetEngine.shared.log("setup guide: pairing file imported "
                 + "(\(PairingRecord.sourceLabel(record)), \(record.count) bytes)")
         } catch {
@@ -568,6 +579,7 @@ struct FirstRunView: View {
                 : try PairingRecord.accept(contentsOf: URL(fileURLWithPath: path))
             if path != AppPaths.pairingFile.path { PairingRecord.persist(record) }
             pairingReady = true
+            pairingRepairReason = nil
             GoldenNuggetEngine.shared.log("setup guide: wireless pairing record adopted "
                 + "(\(PairingRecord.sourceLabel(record)))")
         } catch {

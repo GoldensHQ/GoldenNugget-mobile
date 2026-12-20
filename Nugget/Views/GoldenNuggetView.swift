@@ -51,6 +51,11 @@ struct GoldenNuggetView: View {
     @AppStorage(Tunnel.Key.port) var tunnelPort = String(Tunnel.defaultServicePort)
     @AppStorage(Tunnel.Key.prefixLength) var tunnelPrefixLength = String(Tunnel.defaultPrefixLength)
     @State private var pairingFileURL: String?
+    /// Set when a pairing record was found but refused because it is a classic
+    /// lockdown record. `paired` stays false (nothing was handed to minimuxer),
+    /// and the Connection section shows this in place of silently pretending no
+    /// file exists.
+    @State private var pairingRepairReason: String?
     /// Whether the sidebar is a column of its own or a stack behind the detail —
     /// see `navBarVisibility`.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -901,6 +906,9 @@ struct GoldenNuggetView: View {
         } else if wirelessPair.isRunning {
             wirelessPairProgress
         } else {
+            if let pairingRepairReason {
+                NativeNote(pairingRepairReason)
+            }
             Button {
                 showPairingImporter.toggle()
             } label: {
@@ -1135,6 +1143,7 @@ struct GoldenNuggetView: View {
     func resetPairing() {
         pairingFileRaw = nil
         pairingFileURL = nil
+        pairingRepairReason = nil
         autoImportDisabled = true
         didAutoStart = false
         RunLog.shared.clear()
@@ -1197,8 +1206,19 @@ struct GoldenNuggetView: View {
             ("Info.plist ALTPairingFile", embedded),
         ]
 
+        pairingRepairReason = nil
         for (source, rawOpt) in candidates {
             guard let raw = rawOpt?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { continue }
+            // A lockdown record is a valid plist, so `usable` would accept it.
+            // It is refused by mode instead: on iOS 17+ the connection has to be
+            // Remote Pairing, and using a lockdown record only moves the failure
+            // into the backup engine's notification_proxy start.
+            if let repair = PairingRecord.repairReason(raw) {
+                pairingRepairReason = repair
+                GoldenNuggetEngine.shared.log("pairing record rejected (\(source)): re-pair required "
+                    + "— lockdown record (\(PairingRecord.sourceLabel(raw)))")
+                continue
+            }
             guard PairingRecord.usable(raw) else {
                 GoldenNuggetEngine.shared.log("pairing record rejected (\(source)): \(PairingRecord.sourceLabel(raw))")
                 continue
@@ -1215,6 +1235,7 @@ struct GoldenNuggetView: View {
                     GoldenNuggetEngine.shared.log("pairing record found (\(source)) but could not be written to Documents: \(error.localizedDescription)")
                 }
             }
+            pairingRepairReason = nil
             pairingFileRaw = raw
             pairingFileURL = dest.path
             return true
@@ -1225,7 +1246,9 @@ struct GoldenNuggetView: View {
         pairingFileURL = nil
         if pairingFileRaw != nil {
             pairingFileRaw = nil
-            GoldenNuggetEngine.shared.log("stored pairing record was unusable — cleared, import a pairing file to connect")
+            GoldenNuggetEngine.shared.log(pairingRepairReason == nil
+                ? "stored pairing record was unusable — cleared, import a pairing file to connect"
+                : "stored pairing record was a lockdown record — cleared, re-pair the device to connect")
         } else if embedded == nil {
             GoldenNuggetEngine.shared.log("no pairing record: none on disk, none stored, and the installer embedded no ALTPairingFile")
         }
@@ -1251,6 +1274,7 @@ struct GoldenNuggetView: View {
         // and come up "unpaired" — the failure the reset fix was about, pointing
         // the other way.
         autoImportDisabled = false
+        pairingRepairReason = nil
         pairingFileRaw = record
         pairingFileURL = AppPaths.pairingFile.path
         GoldenNuggetEngine.shared.log("pairing file imported: \(PairingRecord.sourceLabel(record)) "
@@ -1644,6 +1668,16 @@ struct GoldenNuggetView: View {
 
     func startMinimuxer() {
         guard let pairingFileRaw else { return }
+        // Last gate before the core sees the record. Every import path already
+        // refuses a lockdown record, but this is the one call that actually
+        // starts the device connection, so it does not rely on its callers.
+        if let repair = PairingRecord.repairReason(pairingFileRaw) {
+            pairingRepairReason = repair
+            errorText = repair
+            GoldenNuggetEngine.shared.log("minimuxer start refused: re-pair required "
+                + "— lockdown pairing record")
+            return
+        }
         Self.startLock.lock()
         if Self.startInFlight {
             Self.startLock.unlock()

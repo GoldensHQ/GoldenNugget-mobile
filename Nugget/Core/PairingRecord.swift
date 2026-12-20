@@ -1,4 +1,5 @@
 import Foundation
+import Minimuxer
 import UniformTypeIdentifiers
 
 /// The pairing record's format facts, and the one path a record enters the app
@@ -39,7 +40,11 @@ enum PairingRecord {
 
     // MARK: - Shape
 
-    /// Whether the app is willing to hand these bytes to minimuxer.
+    /// Whether these bytes have the shape of a pairing record at all.
+    ///
+    /// This is only the shape half of the rule: `acceptable(_:)` adds the one
+    /// mode the app refuses (lockdown), and every path that decides whether to
+    /// connect uses that, not this.
     ///
     /// Deliberately **format-agnostic**: the pairing format belongs to the
     /// library, not to this file.  A pairing record is one of two shapes —
@@ -84,6 +89,38 @@ enum PairingRecord {
         return keys.isEmpty ? "(no keys)" : "keys: \(keys.sorted().joined(separator: ", "))"
     }
 
+    // MARK: - Supported format
+
+    /// Why this record cannot drive the app's connection, or nil when it can.
+    ///
+    /// Only `.lockdown` is refused, and it is refused by name rather than by
+    /// guessing at keys: `PairingFileParser` is the library's own verdict on the
+    /// format, so the app rejects exactly the mode the library recognised.
+    ///
+    /// A classic lockdown record is not corrupt and used to work. It is refused
+    /// because this app connects to an iOS 17+ device over Remote Pairing (RSD):
+    /// with a lockdown record the device handle falls back to the old lockdown
+    /// transport, and there `com.apple.mobile.notification_proxy` can no longer
+    /// be started on current iOS versions. The backup engine starts that
+    /// service before `mobilebackup2`, so every Apply would die with
+    /// "could not start com.apple.mobile.notification_proxy" before touching
+    /// any data. Re-pairing is the fix, and saying so here is the only place
+    /// every entry point can agree on it.
+    static func repairReason(_ raw: String) -> String? {
+        guard let mode = pairingFileMode(of: raw), mode == .lockdown else { return nil }
+        return "This is a classic lockdown pairing record. GoldenNugget on iOS 17+ "
+            + "needs a Remote Pairing record instead. Re-pair the device: tap "
+            + "“Pair Wirelessly” for iOS 27 self-pairing, or import a Remote Pairing "
+            + "file from the Mobile Helper."
+    }
+
+    /// A record this app can actually use for a connection: the shape is a
+    /// pairing plist *and* it is not a lockdown record. Kept separate from
+    /// `usable(_:)`, whose job is only the shape the library itself parses.
+    static func acceptable(_ raw: String) -> Bool {
+        usable(raw) && repairReason(raw) == nil
+    }
+
     /// The record at the canonical path, if it is one this app would hand to
     /// minimuxer.
     ///
@@ -91,11 +128,27 @@ enum PairingRecord {
     /// not own the import: `Documents/pairingfile.mobiledevicepairing`, judged by
     /// the same rule the home page's restore path judges it by. A file that
     /// exists but is unusable answers `false` here on purpose — the setup guide
-    /// must not tick its pairing step over a record the app cannot use.
+    /// must not tick its pairing step over a record the app cannot use. A
+    /// lockdown record is unusable for the same reason, but `repairReasonOnDisk`
+    /// still names it so the UI can ask for a re-pair instead of pretending no
+    /// file exists.
     static func onDisk() -> String? {
+        guard let record = rawOnDisk() else { return nil }
+        return acceptable(record) ? record : nil
+    }
+
+    /// The re-pair message for the record at the canonical path, if that record
+    /// is one this app refuses by mode. Nil for a missing, malformed or usable
+    /// record: only the one case the user can act on is named.
+    static func repairReasonOnDisk() -> String? {
+        guard let record = rawOnDisk() else { return nil }
+        return repairReason(record)
+    }
+
+    /// The canonical file's bytes, trimmed, without any acceptance verdict.
+    private static func rawOnDisk() -> String? {
         guard let raw = try? String(contentsOf: AppPaths.pairingFile, encoding: .utf8) else { return nil }
-        let record = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return usable(record) ? record : nil
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Acceptance
@@ -115,6 +168,8 @@ enum PairingRecord {
     /// What it validates **with** matters as much as that it validates: see
     /// `usable(_:)`.  Checking the format's rules here is what turned a working
     /// import into a rejected one, so this defers the format verdict to minimuxer.
+    /// The one mode rule it does apply is `repairReason(_:)`'s, and that verdict
+    /// also comes from the library's parser — not from a local key list.
     ///
     /// - Returns: the **normalised** record — what the restore path compares
     ///   against on the way back in, and what minimuxer is handed, so keeping the
@@ -151,6 +206,12 @@ enum PairingRecord {
                 + "(\(sourceLabel(record))). A pairing file has to be an XML plist — "
                 + "minimuxer parses nothing else.")
         }
+        // Refuse before writing: a lockdown record written to the canonical path
+        // would be re-read by the next launch and rejected there instead, which
+        // turns one clear import error into a pairing file that "disappears".
+        if let repair = repairReason(record) {
+            throw GoldenNuggetError("\(url.lastPathComponent) was not imported. \(repair)")
+        }
 
         let dest = AppPaths.pairingFile
         try record.write(to: dest, atomically: true, encoding: .utf8)
@@ -180,6 +241,9 @@ enum PairingRecord {
     /// because it came from inside the app.
     @discardableResult
     static func adoptFromDisk() throws -> String {
+        if let repair = repairReasonOnDisk() {
+            throw GoldenNuggetError("The pairing service wrote a record this app cannot use. \(repair)")
+        }
         guard let record = onDisk() else {
             throw GoldenNuggetError("The pairing service finished but no usable record is at "
                 + "\(AppPaths.pairingFile.lastPathComponent) (\(sourceLabelOnDisk())). "
@@ -206,9 +270,7 @@ enum PairingRecord {
     /// The canonical file's contents, for an error message. Never throws: this
     /// only ever decorates a failure.
     private static func sourceLabelOnDisk() -> String {
-        guard let raw = try? String(contentsOf: AppPaths.pairingFile, encoding: .utf8) else {
-            return "no file"
-        }
+        guard let raw = rawOnDisk() else { return "no file" }
         return sourceLabel(raw)
     }
 }

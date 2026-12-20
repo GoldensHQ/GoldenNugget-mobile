@@ -136,6 +136,8 @@ See [rule format and behavior](docs/hotload-and-updates.md).
 - [@mak5er](https://github.com/mak5er): AirCard developer.
 - [NeoSpring](https://github.com/rooootdev/neospring): Swift implementation by **[@skadz108](https://github.com/skadz108)** and **[@rooootdev](https://github.com/rooootdev)**, and **[@neonmodder123](https://github.com/neonmodder123)** for the WebKit GPU process respring technique.
 - [LeminLimez] for creating Nugget.
+- [rooootdev](https://github.com/rooootdev) for [blobswap](https://github.com/rooootdev/blobswap), the sandbox escape.
+- [lostfnm](https://github.com/lostfnm) for [hotd0g](https://github.com/lostfnm/hotd0g), which blobswap builds on.
 - [iTechExpert][iTechExpertTwitter] for various Springboard/Internal Options
 - [Mikasa-san][Mikasa-sanGitHub] for [Quiet Daemon][QuietDaemonGitHub]
 - [MiniVoidyy](https://github.com/MiniVoidyy) for additional system and analytics daemon lists.

@@ -55,13 +55,19 @@ func hd_consume_token(_ token: NSString) -> Int64
 @_silgen_name("hd_issue_token")
 func hd_issue_token(_ path: NSString) -> NSString?
 
-/// Hotd0g — sandbox escape backend borrowed from lostfnm/hotd0g.
+// blobswap carrier (a bookmark of a folder picked from On My iPhone). nil clears it.
+@_silgen_name("hd_set_carrier")
+func hd_set_carrier(_ bookmark: NSData?)
+
+/// Hotd0g — the sandbox-escape API the app calls.
 ///
-/// The connection, grant, and in-place write primitives mirror Facet's tested
-/// Hotd0g layer: a live connection is reused until interrupted/invalidated,
-/// Library paths use LocalStorage `fid=<inode>` (with a Library-root fallback),
-/// Media/Containers use Photos traversal, and writes are in-place syscalls
-/// rather than Foundation's atomic temp-file + rename.
+/// The escape behind it is blobswap (`Nugget/Core/Blobswap`) whenever a carrier
+/// folder has been configured, with lostfnm/hotd0g's own carrier as the
+/// fallback. The connection, grant, and in-place write primitives started from
+/// Facet's tested Hotd0g layer: a live connection is reused until
+/// interrupted/invalidated, Library paths use LocalStorage `fid=<inode>` (with
+/// a Library-root fallback), Media/Containers use Photos traversal, and writes
+/// are in-place syscalls rather than Foundation's atomic temp-file + rename.
 enum Hotd0g {
     // MARK: - Dictionary helpers
 

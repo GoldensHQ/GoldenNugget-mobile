@@ -65,6 +65,13 @@ enum TransportFailure: Error, LocalizedError {
     /// the guard does not mean rewriting it.
     case handshakeSilent(label: String, heldSeconds: Int)
 
+    /// The mobilebackup2 DeviceLink handshake returned an error, so the
+    /// backup client was never created.  `raw` carries the library's real
+    /// error code (-2 unexpected reply, -3 transport, -4 SSL, -5 timeout,
+    /// -6 bad version, -256 the device closed the connection) instead of the
+    /// `-1` the unpatched library printed from a NULL client.
+    case backupHandshakeFailed(label: String, raw: String)
+
     /// Handshake completed, then the stream went quiet mid-operation.
     ///
     /// ⚠️ **NOT PRODUCED ANY MORE** — same note as `handshakeSilent`.
@@ -137,7 +144,8 @@ enum TransportFailure: Error, LocalizedError {
 
     var label: String {
         switch self {
-        case .cancelled(let l), .handshakeSilent(let l, _), .streamStalled(let l, _, _),
+        case .cancelled(let l), .handshakeSilent(let l, _), .backupHandshakeFailed(let l, _),
+             .streamStalled(let l, _, _),
              .tunnelCrawl(let l, _, _, _, _, _, _), .channelLost(let l, _),
              .deviceRejected(let l, _), .deviceLocked(let l, _),
              .deviceNotReady(let l, _),
@@ -167,6 +175,17 @@ enum TransportFailure: Error, LocalizedError {
         // is wedged and only a reboot clears it.
         case .handshakeSilent:
             return .failFast(reason: "the device never answered the handshake")
+
+        // The DeviceLink handshake failed before any backup data moved.  The
+        // usual causes are a transient transport drop or a busy/locked
+        // device-side daemon, so a fresh RSD session is worth another try.
+        // -6 is the exception: the device speaks a newer protocol than this
+        // client, and the same bytes will be refused again.
+        case .backupHandshakeFailed(_, let raw):
+            if raw.contains("error code -6") || raw.lowercased().contains("bad version") {
+                return .failFast(reason: "the device's backup protocol is newer than this client")
+            }
+            return .retry(floor: .dropRSD, reason: "the backup handshake failed")
 
         // A plain channel drop is a state of the session: drop the RSD adapter
         // and dial again.
@@ -227,6 +246,17 @@ enum TransportFailure: Error, LocalizedError {
                 + "The device-side backup daemon is the one not talking: it wedges on a request it cannot "
                 + "process and stays wedged across app restarts, so REBOOT THE DEVICE before "
                 + "retrying."
+
+        case .backupHandshakeFailed(let label, let raw):
+            return "\(label) could not open the mobilebackup2 session: \(raw). The DeviceLink "
+                + "handshake failed before a single backup file was requested, so this says "
+                + "nothing about the backup's contents. The code is the handshake's own: "
+                + "-2 the device sent an unexpected reply, -3 the transport dropped, -4 SSL, "
+                + "-5 the device timed out, -6 the device speaks a newer protocol (update the "
+                + "app), -256 the device closed the connection. For -3/-5/-256 keep the iPhone "
+                + "unlocked and awake, answer any Trust or backup-password prompt, and let the "
+                + "retry open a fresh session; a recurring -256 with no prompt usually means "
+                + "the device-side backup daemon is wedged and a reboot is the fix."
 
         case .streamStalled(let label, let held, let verdict):
             var s = "the \(label) stream went quiet for \(held)s — neither the host callbacks "
@@ -402,6 +432,17 @@ enum TransportFailureClassifier {
         "device error code 1",
     ]
 
+    /// "The mobilebackup2 client could not be created."
+    ///
+    /// The first literal is what the patched simpleidevice reports, with the
+    /// real DeviceLink handshake code.  The second is the old masked spelling
+    /// (`-1` from a NULL client), kept so a build that still links the
+    /// unpatched library gets the same retry instead of failing fast.
+    static let backupHandshakeLiterals: [String] = [
+        "could not create mobilebackup2 client",
+        "backup protocol version exchange failed",
+    ]
+
     /// "The device understood and said no."
     ///
     /// Named so the log can say why a retry was skipped.  These are the
@@ -468,6 +509,9 @@ enum TransportFailureClassifier {
         }
         if deviceLockedLiterals.contains(where: { lower.contains($0) }) {
             return .deviceLocked(label: label, raw: raw)
+        }
+        if backupHandshakeLiterals.contains(where: { lower.contains($0) }) {
+            return .backupHandshakeFailed(label: label, raw: raw)
         }
         // Checked before restoreIncompleteLiterals because the restore
         // refusal text includes "Restore did not complete" — the code-1

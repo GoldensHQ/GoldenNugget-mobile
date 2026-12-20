@@ -13,6 +13,18 @@ public import MinimuxerCommon
 public import DeviceGatewayAPI
 public import SimpleIDeviceGateway
 
+/// The pairing mode the library's parser recognises in `content`, or nil when
+/// the record is not one it can classify.
+///
+/// Callers of this module often need the mode *before* starting a connection
+/// (for example, to refuse a record the device transport cannot use). They link
+/// `Minimuxer`, not `MinimuxerCommon` directly, so this keeps the library's
+/// parser as the single authority instead of making each caller duplicate its
+/// key rules.
+public func pairingFileMode(of content: String) -> PairingProtocol? {
+    (try? PairingFileParser.parse(content: content))?.mode
+}
+
 public enum MinimuxerComponent: String {
     case heartbeat
     case mounter

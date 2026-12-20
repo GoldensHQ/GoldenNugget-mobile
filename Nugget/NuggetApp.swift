@@ -21,6 +21,11 @@ struct GoldenNuggetApp: App {
         // signed installs.
         FilePickerSigningFix.install()
 
+        // blobswap is the sandbox-escape backend behind the Hotd0g API. Its
+        // carrier bookmark is the one input it cannot derive itself, so it is
+        // handed over before any view can start a grant.
+        BlobswapCarrier.load()
+
         // Desktop 9.7.10 marks the settings file with the build that last wrote
         // it. Mobile has many feature-local UserDefaults writers rather than one
         // Settings wrapper, so the observer is installed here: reads never

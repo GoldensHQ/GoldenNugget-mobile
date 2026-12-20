@@ -73,4 +73,11 @@ NS_RETURNS_RETAINED NSDictionary *hd_signing_info(void);
 int64_t hd_consume_token(NSString *token);
 NS_RETURNS_RETAINED NSString *hd_issue_token(NSString *path);
 
+// blobswap carrier: a bookmark of a folder the user picked from On My iPhone.
+// When one is configured hd_grant_path prefers the blobswap backend and only
+// falls back to hotd0g's own carrier if blobswap cannot grant the target.
+// Passing nil clears it.
+void hd_set_carrier(NSData *bookmark);
+BOOL hd_carrier_configured(void);
+
 #endif /* Hotd0gShim_h */

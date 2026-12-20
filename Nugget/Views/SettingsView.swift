@@ -1,5 +1,6 @@
 import CoreLocation
 import SwiftUI
+import UniformTypeIdentifiers
 import Minimuxer
 
 /// Settings: what this build is, and the switches that change what a run does.
@@ -55,6 +56,11 @@ struct SettingsView: View {
     @State private var backupPassword = ""
     @State private var disableEncryptionStatus = ""
 
+    /// The blobswap carrier folder picker and its last outcome.
+    @State private var showCarrierPicker = false
+    @State private var carrierPath = BlobswapCarrier.path
+    @State private var carrierError = ""
+
     /// Sizes and existence of the two files a report is built from.
     private struct LogSizes: Equatable {
         var appBytes: UInt64 = 0
@@ -77,6 +83,7 @@ struct SettingsView: View {
             BackgroundKeepaliveSection()
             logsSection
             applySection
+            sandboxEscapeSection
             backupEncryptionSection
             historySection
             developmentSection
@@ -144,6 +151,8 @@ struct SettingsView: View {
             contributorRow("Windows11Aero", "Co-developer", "https://github.com/Wind0ws11Aero")
             contributorRow("kik4311", "Co-developer", "https://github.com/kik4311")
             contributorRow("leminlimez", "Nugget creator", "https://github.com/leminlimez")
+            contributorRow("rooootdev", "blobswap sandbox escape", "https://github.com/rooootdev")
+            contributorRow("lostfnm", "hotd0g sandbox escape", "https://github.com/lostfnm")
             contributorRow("PosterRestore Team", "PosterBoard research", "https://discord.com/invite/gWtzTVhMvh")
             contributorRow("iTechExpert", "Springboard / Internal Options", "https://x.com/iTechExpert21")
             contributorRow("Mikasa-san", "Quiet Daemon", "https://github.com/Mikasa-san")
@@ -273,6 +282,48 @@ struct SettingsView: View {
                       isOn: Binding(
                           get: { skipSetup.skipSetupEnabled },
                           set: { skipSetup.setSkipSetup($0) }))
+        }
+    }
+
+    /// The blobswap carrier folder.
+    ///
+    /// Every direct Hotd0g write (PosterBoard packs, the status bar, wallet
+    /// skins) goes through this escape. blobswap forges a FileProvider bookmark
+    /// from a folder the user picked in On My iPhone, so that one folder is the
+    /// only input it cannot derive on its own. The picker lives next to Apply
+    /// because it governs the same device writes, not a development switch.
+    private var sandboxEscapeSection: some View {
+        Section("Sandbox escape") {
+            LabeledContent("Carrier folder", value: carrierPath ?? String(localized: "Not set"))
+            Button("Choose folder…") { showCarrierPicker = true }
+            if carrierPath != nil {
+                Button("Clear carrier", role: .destructive) {
+                    BlobswapCarrier.clear()
+                    carrierPath = nil
+                    carrierError = ""
+                }
+            }
+            if !carrierError.isEmpty {
+                Text(carrierError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            NativeNote("blobswap reuses one folder from On My iPhone as its FileProvider carrier. Pick any folder there once; its contents are never read. Without one, direct writes fall back to hotd0g's built-in bookmark.")
+        }
+        .fileImporter(isPresented: $showCarrierPicker,
+                      allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url):
+                do {
+                    try BlobswapCarrier.set(url: url)
+                    carrierPath = BlobswapCarrier.path
+                    carrierError = ""
+                } catch {
+                    carrierError = error.localizedDescription
+                }
+            case .failure(let error):
+                carrierError = error.localizedDescription
+            }
         }
     }
 

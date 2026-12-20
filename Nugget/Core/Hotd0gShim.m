@@ -50,6 +50,10 @@
 extern int64_t sandbox_extension_consume(const char *token);
 extern char *sandbox_extension_issue_file(const char *extension_class, const char *path, uint32_t flags);
 
+// The vendored blobswap backend (Nugget/Core/Blobswap). Its grant is the
+// default sandbox escape; hotd0g's own carrier stays as the fallback.
+#import "Blobswap/blob_swap.h"
+
 @class FPSandboxingURLWrapper;
 
 /// `resolveBookmarkData:completion:` replies with THREE arguments
@@ -681,6 +685,32 @@ static NSData *BookmarkFor(NSString *path, NSString **outError) {
 
 static NSDictionary *hd_bookmark_grant(NSString *path);
 
+/// blobswap carrier state. The bookmark itself lives in blobswap's backend
+/// (bs_set_carrier); this flag only says whether one has been configured.
+static _Atomic(bool) gBlobswapCarrier = false;
+
+void hd_set_carrier(NSData *bookmark) {
+    bs_set_carrier(bookmark);
+    atomic_store(&gBlobswapCarrier, bookmark.length > 0);
+}
+
+BOOL hd_carrier_configured(void) {
+    return atomic_load(&gBlobswapCarrier);
+}
+
+/// The blobswap backend's grant: it forges a FileProvider bookmark from the
+/// user's On My iPhone carrier and consumes the resulting scope. Returns NO
+/// when no carrier is configured or the target is outside the paths it
+/// resolves (Media, Containers, Library), so the hotd0g path can take over.
+static BOOL BlobswapGrant(NSString *canonical) {
+    if (!atomic_load(&gBlobswapCarrier)) return NO;
+    const char *target = canonical.fileSystemRepresentation;
+    if (!target) return NO;
+    bool granted = bs_grant(target);
+    L(@"grant(%@): blobswap %@", canonical, granted ? @"ok" : @"failed");
+    return granted ? YES : NO;
+}
+
 /// A carrier bookmark plus the two identifier components we must reuse: the
 /// prefix (ignored by the daemon but structurally required) and a real domain.
 static BOOL FPCarrier(NSData **outBookmark, NSString **outBlob, NSString **outDomain) {
@@ -890,6 +920,12 @@ static unsigned long long ResolveInodeByWalk(NSString *path) {
 }
 
 NSDictionary *hd_fid_grant(NSString *path) {
+    NSString *canonical = NormalizedPrivatePath([path stringByStandardizingPath]);
+    if (BlobswapGrant(canonical)) {
+        return @{ @"ok": @YES, @"stage": @"done", @"path": canonical,
+                  @"backend": @"blobswap" };
+    }
+
     unsigned long long inode = 0;
     struct stat status;
     if (lstat(path.fileSystemRepresentation, &status) == 0) {
@@ -916,6 +952,10 @@ NSDictionary *hd_photos_grant(NSString *path) {
     NSString *canonical = NormalizedPrivatePath([path stringByStandardizingPath]);
     if (!canonical.length) {
         return @{ @"ok": @NO, @"stage": @"path", @"detail": @"empty path" };
+    }
+    if (BlobswapGrant(canonical)) {
+        return @{ @"ok": @YES, @"stage": @"done", @"path": canonical,
+                  @"backend": @"blobswap" };
     }
     NSDictionary *connection = hd_connect();
     if (![connection[@"ok"] boolValue]) return connection;
@@ -1031,6 +1071,17 @@ NSDictionary *hd_grant_path(NSString *path) {
     if (!path.length) {
         return @{ @"ok": @NO, @"stage": @"path", @"detail": @"empty path" };
     }
+
+    NSString *canonical = NormalizedPrivatePath([path stringByStandardizingPath]);
+    L(@"grant: %@", canonical);
+
+    // blobswap is the default escape. Only a failure hands the target to
+    // hotd0g, whose own carrier and inode walk are the fallback.
+    if (BlobswapGrant(canonical)) {
+        return @{ @"ok": @YES, @"stage": @"done", @"path": canonical,
+                  @"backend": @"blobswap" };
+    }
+
     // Reuses a live connection and reconnects after an interruption.
     NSDictionary *connection = hd_connect();
     if (![connection[@"ok"] boolValue]) return connection;
@@ -1039,8 +1090,6 @@ NSDictionary *hd_grant_path(NSString *path) {
                   @"detail": @"the XPC connection was interrupted" };
     }
 
-    NSString *canonical = NormalizedPrivatePath([path stringByStandardizingPath]);
-    L(@"grant: %@", canonical);
     if ([canonical isEqualToString:@"/private/var/mobile/Library"] ||
         [canonical hasPrefix:@"/private/var/mobile/Library/"]) {
         NSDictionary *grant = hd_fid_grant(canonical);
