@@ -27,7 +27,7 @@
 #   scripts/build-simpleidevice-xbuild.sh --no-install
 #
 # Environment overrides:
-#   SIMPLEIDEVICE_SRC    simpleidevice source tree (default: ../simpleidevice)
+#   SIMPLEIDEVICE_SRC    simpleidevice source tree (default: Vendor/simpleidevice)
 #   XBUILD_SDK           iPhoneOS SDK path
 #   OPENSSL_INCLUDE      directory containing openssl/ssl.h
 #   CURL_INCLUDE         directory containing curl/curl.h
@@ -39,7 +39,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-SID_SRC="${SIMPLEIDEVICE_SRC:-$ROOT/../simpleidevice}"
+SID_SRC="${SIMPLEIDEVICE_SRC:-$ROOT/Vendor/simpleidevice}"
 WORK="$ROOT/build/xbuild-simpleidevice"
 TOOLCHAIN="$WORK/toolchain"
 PROJECT_DIR="$WORK/project"

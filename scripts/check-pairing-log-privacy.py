@@ -4,7 +4,7 @@ from pathlib import Path
 import argparse
 
 ROOT = Path(__file__).resolve().parent.parent
-SIMPLEIDEVICE = ROOT.parent / "simpleidevice"
+SIMPLEIDEVICE = ROOT / "Vendor" / "simpleidevice"
 FORBIDDEN = b"Read dictionary for rppairingfile:"
 
 

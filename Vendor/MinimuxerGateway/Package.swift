@@ -23,7 +23,7 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../MinimuxerCommon"),
-        .package(name: "SimpleIDevice", path: "../../../simpleidevice/swift")
+        .package(name: "SimpleIDevice", path: "../simpleidevice/swift")
     ],
     targets: [
         .target(
