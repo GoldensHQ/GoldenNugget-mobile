@@ -21,6 +21,8 @@ struct WalletView: View {
     @State private var tone: GoldenTone = .secondary
     @State private var running = false
     @State private var scanning = false
+    /// The carrier picker the Hotd0g apply opens when no folder is stored yet.
+    @State private var showCarrierPicker = false
     /// The picker's delegate, held here.
     ///
     /// `UIImagePickerController.delegate` is a weak reference, and the controller
@@ -46,6 +48,12 @@ struct WalletView: View {
             .padding(.vertical)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .blobswapCarrierPicker(isPresented: $showCarrierPicker,
+                               onError: { message in
+                                   status = message
+                                   tone = .error
+                               },
+                               onReady: { apply() })
         .navigationTitle(Text(cards.isEmpty ? "Wallet" : "Wallet Cards (\(cards.count))"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -344,6 +352,12 @@ struct WalletView: View {
     // MARK: - Apply
 
     private func apply() {
+        // The carrier is the one thing blobswap cannot derive; without it the
+        // write would fall back or fail halfway, so ask for a folder first.
+        guard BlobswapCarrier.isConfigured else {
+            showCarrierPicker = true
+            return
+        }
         running = true
         log = []
         Task { @MainActor in

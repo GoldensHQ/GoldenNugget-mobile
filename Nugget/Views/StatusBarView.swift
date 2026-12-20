@@ -37,6 +37,10 @@ struct StatusBarView: View {
     @State private var statusTone: GoldenTone = .secondary
     @State private var running = false
     @State private var showHotLoadWarning = false
+    /// The carrier picker the Hotd0g apply opens when no folder is stored yet.
+    @State private var showCarrierPicker = false
+    /// The apply-finished prompt: respring now or keep the write queued.
+    @State private var showRespringPrompt = false
 
     /// The device version this page is currently drawing for.
     ///
@@ -157,9 +161,9 @@ struct StatusBarView: View {
     /// The status bar's own Hotd0g button, separate from the home page's Apply.
     ///
     /// Hotd0g can write both status-bar files directly, so this path needs no
-    /// protective backup, tunnel or pairing record and ends in a respring. It
-    /// carries only the status bar, like the PosterBoard page's own button
-    /// carries only the wallpapers.
+    /// protective backup, tunnel or pairing record and offers a respring when
+    /// the write is done. It carries only the status bar, like the PosterBoard
+    /// page's own button carries only the wallpapers.
     private var hotd0gApplySection: some View {
         Section {
             if selection.isActive {
@@ -178,6 +182,20 @@ struct StatusBarView: View {
                 }
             }
             .disabled(!hotd0gAvailable)
+            .blobswapCarrierPicker(isPresented: $showCarrierPicker,
+                                   onError: { message in
+                                       status = "❌ \(message)"
+                                       statusTone = .error
+                                   },
+                                   onReady: { applyViaHotd0g() })
+            .alert("Apply Done", isPresented: $showRespringPrompt) {
+                Button("Respring") {
+                    Task { try? await Hotd0g.respring() }
+                }
+                Button("Respring Later", role: .cancel) { }
+            } message: {
+                Text("The status bar is written. Respring so SpringBoard reads it now, or later to keep it queued.")
+            }
             NativeNote(String(localized: "Writes the status-bar file into \(mechanism.domain) through Hotd0g and resprings, so it is live in seconds. No tunnel or pairing record is needed and no backup is taken — but it applies **only** the status bar: tweaks still go through the **Apply** button on the home page."))
         }
     }
@@ -191,6 +209,12 @@ struct StatusBarView: View {
     /// Run the direct Hotd0g status-bar write for the overrides on this page.
     private func applyViaHotd0g() {
         guard hotd0gAvailable else { return }
+        // The carrier is the one thing blobswap cannot derive; without it the
+        // write would fall back or fail halfway, so ask for a folder first.
+        guard BlobswapCarrier.isConfigured else {
+            showCarrierPicker = true
+            return
+        }
         running = true
         RunLog.shared.clear()
         status = "Writing the status bar through Hotd0g…"
@@ -198,11 +222,13 @@ struct StatusBarView: View {
         Task {
             var text = ""
             var tone: GoldenTone = .primary
+            var promptRespring = false
             do {
                 try await GoldenNuggetEngine.shared.applyStatusBarViaHotd0g(
                     selection, deviceVersion: deviceVersion)
-                text = "Applied through Hotd0g. The device resprung — no backup was taken."
+                text = "Applied through Hotd0g. Respring to make it live."
                 tone = .success
+                promptRespring = true
             } catch let failure as TransportFailure where failure.isCancellation {
                 text = "⏹ stopped by the user (\(failure.label))"
                 tone = .warning
@@ -214,6 +240,7 @@ struct StatusBarView: View {
                 running = false
                 status = text
                 statusTone = tone
+                if promptRespring { showRespringPrompt = true }
             }
         }
     }

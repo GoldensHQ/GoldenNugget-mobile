@@ -1,12 +1,12 @@
 import Foundation
 
-/// The On My iPhone folder blobswap reuses as its carrier.
+/// The folder blobswap reuses as its carrier.
 ///
 /// blobswap does not mint its own FileProvider bookmark: it takes one the user
-/// picked from On My iPhone, rewrites its fpid record to point at the target
-/// and asks VoiceShortcuts to resolve it. The bookmark bytes are the only thing
-/// the backend needs, so they are stored in `UserDefaults` and handed to the
-/// shim at launch; the folder's contents are never read.
+/// picked in Files, rewrites its fpid record to point at the target and asks
+/// VoiceShortcuts to resolve it. The bookmark bytes are the only thing the
+/// backend needs, so they are stored in `UserDefaults` and handed to the shim
+/// at launch; the folder's contents are never read.
 enum BlobswapCarrier {
     /// Where the bookmark lives. A bookmark rather than a path: the folder can
     /// move, and a stored path would then silently select the wrong one.
@@ -28,6 +28,11 @@ enum BlobswapCarrier {
         else { return nil }
         return url.path
     }
+
+    /// Whether a stored carrier can still be resolved, i.e. a Hotd0g apply may
+    /// start. A stale bookmark is not configured: FileProvider cannot resolve it
+    /// any more, so the user has to pick the folder again.
+    static var isConfigured: Bool { path != nil }
 
     /// Hand the stored bookmark to the backend. Called once at launch, before
     /// any grant can run; a no-op when the user never picked a folder.

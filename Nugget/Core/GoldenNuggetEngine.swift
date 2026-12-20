@@ -861,7 +861,7 @@ class GoldenNuggetEngine {
         try checkHotd0gCanApply(posterBoard: selection)
         log("PosterBoard: \(selection.describe) — through Hotd0g, no backup")
         try await applyPosterBoardOverHotd0g(selection: selection, deviceVersion: deviceVersion)
-        log("PosterBoard: injected through Hotd0g and resprung. No backup was taken, and no "
+        log("PosterBoard: injected through Hotd0g. No backup was taken, and no "
             + "tweak was delivered — the home page's Apply is what delivers those.")
     }
 
@@ -871,8 +871,9 @@ class GoldenNuggetEngine {
     /// status bar is one HomeDomain file (`statusBarOverrides` on iOS 26, or
     /// `StatusBarOverrides.archive` on iOS 27+), both under mobile-owned
     /// `/var/mobile/Library/SpringBoard`, so Hotd0g can write it directly and
-    /// respring without a backup, a tunnel or a pairing record. The home page's
-    /// Apply still follows the global apply method and carries the tweaks.
+    /// the page asks before respringing, without a backup, a tunnel or a
+    /// pairing record. The home page's Apply still follows the global apply
+    /// method and carries the tweaks.
     func applyStatusBarViaHotd0g(_ selection: StatusBarSelection,
                                  deviceVersion: String) async throws {
         try await loggedRun("statusbar hotd0g apply") {
@@ -926,9 +927,7 @@ class GoldenNuggetEngine {
                 + "(\(actual); expected \(built.data.count) B).")
         }
         log("  → \(path) (\(built.data.count) B, verified)")
-        log("Status bar: respringing so SpringBoard reads the override…")
-        try await Hotd0g.respring()
-        log("Status bar applied through Hotd0g and resprung. No backup was taken, and no "
+        log("Status bar applied through Hotd0g. No backup was taken, and no "
             + "tweak was delivered — the home page's Apply is what delivers those.")
     }
 

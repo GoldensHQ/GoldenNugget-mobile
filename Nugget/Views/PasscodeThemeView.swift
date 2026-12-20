@@ -19,6 +19,8 @@ struct PasscodeThemeView: View {
     @State private var tone: GoldenTone = .secondary
     @State private var running = false
     @State private var showImporter = false
+    /// The carrier picker the Hotd0g apply opens when no folder is stored yet.
+    @State private var showCarrierPicker = false
 
     var body: some View {
         List {
@@ -141,6 +143,12 @@ struct PasscodeThemeView: View {
                 }
             }
             .disabled(running || theme == nil)
+            .blobswapCarrierPicker(isPresented: $showCarrierPicker,
+                                   onError: { message in
+                                       status = message
+                                       tone = .error
+                                   },
+                                   onReady: { apply() })
         }
     }
 
@@ -184,6 +192,12 @@ struct PasscodeThemeView: View {
 
     private func apply() {
         guard let theme else { return }
+        // The carrier is the one thing blobswap cannot derive; without it the
+        // write would fall back or fail halfway, so ask for a folder first.
+        guard BlobswapCarrier.isConfigured else {
+            showCarrierPicker = true
+            return
+        }
         running = true
         log = []
         Task { @MainActor in

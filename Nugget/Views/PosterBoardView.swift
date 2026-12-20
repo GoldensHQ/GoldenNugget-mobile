@@ -47,6 +47,10 @@ struct PosterBoardView: View {
     @State private var showPackImporter = false
     @State private var showVideoImporter = false
     @State private var showThumbnailImporter = false
+    /// The carrier picker the Hotd0g apply opens when no folder is stored yet.
+    @State private var showCarrierPicker = false
+    /// The apply-finished prompt: respring now or keep the writes queued.
+    @State private var showRespringPrompt = false
 
     /// The apply mode, seeded from the setting and written back on change.
     ///
@@ -443,6 +447,20 @@ struct PosterBoardView: View {
                 }
             }
             .disabled(!hotd0gAvailable)
+            .blobswapCarrierPicker(isPresented: $showCarrierPicker,
+                                   onError: { message in
+                                       status = "❌ \(message)"
+                                       statusTone = .error
+                                   },
+                                   onReady: { applyViaHotd0g() })
+            .alert("Apply Done", isPresented: $showRespringPrompt) {
+                Button("Respring") {
+                    Task { try? await Hotd0g.respring() }
+                }
+                Button("Respring Later", role: .cancel) { }
+            } message: {
+                Text("The wallpapers are written. Respring so PosterBoard reads them now, or later to keep them queued.")
+            }
             NativeNote(String(localized: "Writes the descriptors into \(PosterBoard.domain) through Hotd0g and resprings, so it is live in seconds. No tunnel or pairing record is needed and no backup is taken — but for the same reason it applies **only** the packs: tweaks need the backup, so they still go through the **Apply** button on the home page."))
         }
     }
@@ -535,6 +553,12 @@ struct PosterBoardView: View {
     /// would mean the user watching one of them not move.
     private func applyViaHotd0g() {
         guard hotd0gAvailable else { return }
+        // The carrier is the one thing blobswap cannot derive; without it the
+        // write would fall back or fail halfway, so ask for a folder first.
+        guard BlobswapCarrier.isConfigured else {
+            showCarrierPicker = true
+            return
+        }
         running = true
         runStarted = Date()
         RunLog.shared.clear()
@@ -543,11 +567,13 @@ struct PosterBoardView: View {
         Task {
             var text = ""
             var tone: GoldenTone = .primary
+            var promptRespring = false
             do {
                 try await GoldenNuggetEngine.shared.applyPosterBoardViaHotd0g(
                     selection, deviceVersion: identity.version)
-                text = "Applied through Hotd0g. The device resprung — no backup was taken."
+                text = "Applied through Hotd0g. Respring to make it live."
                 tone = .success
+                promptRespring = true
             } catch let failure as TransportFailure where failure.isCancellation {
                 text = "⏹ stopped by the user (\(failure.label))"
                 tone = .warning
@@ -560,6 +586,7 @@ struct PosterBoardView: View {
                 runStarted = nil
                 status = text
                 statusTone = tone
+                if promptRespring { showRespringPrompt = true }
             }
         }
     }

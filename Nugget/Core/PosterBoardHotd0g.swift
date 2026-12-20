@@ -45,7 +45,7 @@ enum PosterBoardHotd0g {
         return container
     }
 
-    /// Inject the selected packs, and respring so they show up.
+    /// Inject the selected packs so they show up after the next respring.
     ///
     /// - Parameters:
     ///   - selection: the same selection the backup mode takes. Packs are
@@ -202,13 +202,6 @@ enum PosterBoardHotd0g {
                 + "and has been cleared for the next attempt.")
         }
 
-        log("Respring so PosterBoard re-reads the store…")
-        // The injections are the queue, so the bar is full before the respring;
-        // the line below is what the operator is actually waiting on, and a bar
-        // that sits at 100% through it reads as finished. This is a userspace
-        // restart, not a reboot — the device does not go down.
-        progress(99)
-        try await Hotd0g.respring()
         progress(100)
         log("Injected \(injected) descriptor(s).")
     }

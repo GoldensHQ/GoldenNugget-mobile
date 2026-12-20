@@ -288,10 +288,11 @@ struct SettingsView: View {
     /// The blobswap carrier folder.
     ///
     /// Every direct Hotd0g write (PosterBoard packs, the status bar, wallet
-    /// skins) goes through this escape. blobswap forges a FileProvider bookmark
-    /// from a folder the user picked in On My iPhone, so that one folder is the
-    /// only input it cannot derive on its own. The picker lives next to Apply
-    /// because it governs the same device writes, not a development switch.
+    /// skins, passcode themes) goes through this escape. blobswap forges a
+    /// FileProvider bookmark from a folder the user picked in Files, so that one
+    /// folder is the only input it cannot derive on its own. The picker lives
+    /// next to Apply because it governs the same device writes, not a
+    /// development switch.
     private var sandboxEscapeSection: some View {
         Section("Sandbox escape") {
             LabeledContent("Carrier folder", value: carrierPath ?? String(localized: "Not set"))
@@ -308,7 +309,7 @@ struct SettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
             }
-            NativeNote("blobswap reuses one folder from On My iPhone as its FileProvider carrier. Pick any folder there once; its contents are never read. Without one, direct writes fall back to hotd0g's built-in bookmark.")
+            NativeNote("blobswap reuses one folder from Files as its FileProvider carrier. Pick any folder once; its contents are never read. Hotd0g applies ask for one when none is set, and only fall back to hotd0g's built-in bookmark if blobswap cannot resolve it.")
         }
         .fileImporter(isPresented: $showCarrierPicker,
                       allowedContentTypes: [.folder]) { result in
