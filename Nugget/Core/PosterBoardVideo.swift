@@ -29,8 +29,9 @@ struct PosterBoardVideoPlan {
     /// `loop_video`: CoreAnimation frame list (true) or a live photo (false).
     var loop = true
     var reverse = false
-    /// `use_foreground`: promote the floating layer to the background, which
-    /// hides the clock.
+    /// `use_foreground`: put the video in the floating plane, the near one, so
+    /// it covers the clock (a video in the background plane has the clock
+    /// painted over it).
     var foreground = false
     var calculationMode: PosterBoardCalculationMode = .linear
 
@@ -99,31 +100,50 @@ enum PosterBoardVideo {
         let root = outputDirectory.appendingPathComponent("descriptor/VideoCAML", conformingTo: .data)
         try write(PosterBoardResources.videoLoopDescriptor, into: root)
 
-        // The reference's path is fixed: the descriptor skeleton's own wallpaper
-        // directory, whose `.ca` is what gets replaced.
-        let wallpaper = root.appendingPathComponent(
-            "versions/1/contents/9183.Custom-810w-1080h@2x~ipad.wallpaper", conformingTo: .data)
-        let floating = wallpaper.appendingPathComponent(
-            "9183.Custom_Floating-810w-1080h@2x~ipad.ca", conformingTo: .data)
-        let background = wallpaper.appendingPathComponent(
-            "9183.Custom_Background-810w-1080h@2x~ipad.ca", conformingTo: .data)
-
-        let ca: URL
-        if plan.foreground {
-            // Retitle the floating layer to the background one: the wallpaper
-            // then covers the clock.
-            try? FileManager.default.removeItem(at: background)
-            try FileManager.default.moveItem(at: floating, to: background)
-            ca = background
-        } else {
-            ca = background
+        // The template's names carry the screen class they were built for
+        // (`9183.Custom-390w-844h@3x~iphone.wallpaper`), and the template is
+        // upstream's to change. This used to be spelled out here with the old
+        // iPad class; when the template moved to the iPhone one the names went
+        // stale, every frame landed in a `.ca` bundle `Wallpaper.plist` does
+        // not reference, and the Lock Screen rendered the skeleton's empty
+        // (black) layers. The names are read back from what was just written
+        // so that cannot happen again.
+        let contents = root.appendingPathComponent("versions/1/contents", conformingTo: .data)
+        let wallpaper = try FileManager.default
+            .contentsOfDirectory(at: contents, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "wallpaper" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .first
+        guard let wallpaper else {
+            throw GoldenNuggetError("The video descriptor skeleton has no .wallpaper bundle.")
+        }
+        var planes: [String: URL] = [:]
+        for plane in try FileManager.default.contentsOfDirectory(
+            at: wallpaper, includingPropertiesForKeys: nil).sorted(by: {
+                $0.lastPathComponent < $1.lastPathComponent
+            }) {
+            if let role = PosterBoardConverter.planeRole(plane.lastPathComponent),
+               planes[role] == nil {
+                planes[role] = plane
+            }
         }
 
-        log("  → video loop: decoding \(plan.name) into \(ca.lastPathComponent)")
+        // PosterKit composites the clock between the planes: the background
+        // plane is behind it, the floating plane in front. "Cover the clock"
+        // therefore means writing into the floating plane. Renaming it over
+        // the background (what this did) both leaves the clock uncovered and
+        // leaves `Wallpaper.plist` pointing at a bundle that no longer exists.
+        let role = plan.foreground ? "Floating" : "Background"
+        guard let ca = planes[role] else {
+            throw GoldenNuggetError("The video descriptor skeleton has no \(role) plane.")
+        }
+
+        log("  → video loop: decoding \(plan.name) into \(role) (\(ca.lastPathComponent))")
         try await writeCAML(video: plan.video,
                             caDirectory: ca,
                             calculationMode: plan.calculationMode.rawValue,
                             reverse: plan.reverse,
+                            layerName: role,
                             log: log)
     }
 
@@ -132,6 +152,7 @@ enum PosterBoardVideo {
                                   caDirectory: URL,
                                   calculationMode: String,
                                   reverse: Bool,
+                                  layerName: String,
                                   log: @escaping @Sendable (String) -> Void) async throws {
         let asset = AVURLAsset(url: video)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -183,8 +204,9 @@ enum PosterBoardVideo {
         let centerX = Double(docWidth) / 2
         let centerY = Double(docHeight) / 2
         // The layer is published by name, and `index.xml` has to name the same
-        // one — the reference passes the same `layer_name` to both writers.
-        let layerName = "Chip"
+        // one — the reference passes the same `layer_name` to both writers, and
+        // it is the plane's role (PosterKit resolves the floating layer from
+        // that name).
 
         // Only the frames are cleared. The `.ca` directory itself comes from the
         // bundled descriptor and carries `index.xml`/`main.caml` — which are

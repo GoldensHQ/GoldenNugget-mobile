@@ -257,6 +257,15 @@ Against the reference:
 | MOV conversion | `ffmpeg -c:v copy -c:a copy` | `AVAssetExportPresetPassthrough` (the equivalent rewrap) |
 | Memory | The whole video read into `bytes` | The `.aar` is assembled through file handles; frames are written one at a time |
 
+The `.wallpaper` bundle and plane names are **read back from the embedded skeleton**, not
+spelled out in code. They carry the template's screen class
+(`9183.Custom-390w-844h@3x~iphone.wallpaper`), and an earlier hardcoded copy of the old iPad
+class outlived the template: the frames were written into a `.ca` bundle `Wallpaper.plist`
+does not reference, and every video wallpaper rendered the skeleton's empty (black) layers.
+The plane is chosen by role: the background plane for the default, the floating plane for
+"Cover the clock" (PosterKit composites the clock between the two, so the floating plane is
+the one in front of it).
+
 `main.caml` / `index.xml` are **not transcribed**:
 `scripts/gen-pb-templates-from-goldennugget.py` lifts the three string literals out of
 `video_handler.py` with `ast.get_source_segment` (keeping the `{width}` placeholders as
