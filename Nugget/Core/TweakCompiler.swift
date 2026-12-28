@@ -225,6 +225,9 @@ enum TweakCompiler {
         // `disabled.plist` entirely.
         for spec in TweakCatalog.allWithDaemons where !spec.disabled && !hiddenTweakIDs.contains(spec.id) {
             if spec.location == .disabledDaemons { continue }
+            // Settings-backed tweaks (supervised / organization_name) feed
+            // the Skip Setup build only, never plist payloads.
+            if spec.factory == "SettingsBooleanTweak" || spec.factory == "SettingsTextTweak" { continue }
             if spec.section == .daemons && !selection.daemonModificationsEnabled { continue }
             guard selection.isOn(spec) || spec.reversibleBoolean || (spec.offValue != nil && selection.values[spec.id] != nil) else { continue }
             guard spec.isCompatible(deviceVersion: deviceVersion, isIPhone: isIPhone, deviceModel: deviceModel) else {

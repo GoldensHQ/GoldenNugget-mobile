@@ -67,6 +67,22 @@ def swift_string(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _analytics_names(root: Path) -> set[str]:
+    """Daemon member names listed in daemons_qml.ANALYTICS_DAEMONS."""
+    tree = ast.parse((root / "src/gui/ios/daemons_qml.py").read_text())
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == "ANALYTICS_DAEMONS"
+                        for t in node.targets)):
+            return {
+                elt.attr for elt in ast.walk(node.value)
+                if isinstance(elt, ast.Attribute)
+                and isinstance(elt.value, ast.Name)
+                and elt.value.id == "Daemon"
+            }
+    raise ValueError("Could not find ANALYTICS_DAEMONS in daemons_qml.py")
+
+
 def load_reference(root: Path):
     global MAIN, ANALYTICS, RISKY, RECOMMENDED, SECTIONS, INFORMATION
     # Read literal row data without importing Qt or constructing the desktop UI.
@@ -132,6 +148,7 @@ def load_reference(root: Path):
 
     sys.path.insert(0, str(root))
     from src.tweaks.daemons_tweak import (  # noqa: E402
+        ADDITIONAL_DAEMON_CONTROLS,
         ADDITIONAL_DAEMONS,
         DANGEROUS_KEYS,
         INTERFACE_DAEMONS,
@@ -139,10 +156,9 @@ def load_reference(root: Path):
         Daemon,
         RECOMMENDED_ANALYTICS,
     )
-    from src.tweaks.additional_daemon_controls import ADDITIONAL_DAEMON_CONTROLS  # noqa: E402
-    from src.gui.ios.daemons_qml import ANALYTICS_DAEMONS  # noqa: E402
-
-    analytics_names = {d.name for d in ANALYTICS_DAEMONS}
+    # daemons_qml imports PySide6 at module level; read the tuple from the
+    # AST instead so this generator stays Qt-free like gen-tweaks.
+    analytics_names = _analytics_names(root)
     risky_names = {"thermalmonitord", "ATWAKEUP"}
 
     MAIN = []

@@ -1,6 +1,6 @@
 // GENERATED FILE — do not edit by hand.
 //
-// Registry rows 320–352 of GoldenNugget's `src/tweaks/registry.py`, split out of
+// Registry rows 320–355 of GoldenNugget's `src/tweaks/registry.py`, split out of
 // `TweakCatalog.swift` so the Swift type-checker never sees one giant
 // array literal (see CHUNK_SIZE in the generator).  Regenerate all
 // parts with:
@@ -14,6 +14,42 @@ import Foundation
 
 extension TweakCatalog {
     static let registry8: [TweakSpec] = [
+        TweakSpec(
+            id: "SwiftUIGlassGroupEnabled",
+            section: .liquidGlass,
+            title: "SwiftUI Glass Groups",
+            location: .uikitPreferencesHomeDomain,
+            key: "SwiftUIGlassGroupEnabled",
+            value: .bool(true),
+            kind: .toggle,
+            minValue: 0.0,
+            maxValue: 999.0,
+            step: 1.0,
+            minVersion: "27.0",
+            maxVersion: nil,
+            iphoneOnly: false,
+            ipadOnly: false,
+            disabled: false,
+            detail: "Controls UIKit integration for SwiftUI glass groups. Does not disable all Liquid Glass.",
+            multiValues: nil,
+            reversibleBoolean: false,
+            requiresDynamicIsland: false,
+            triState: true,
+            onValue: .bool(true),
+            showWhenUnavailable: false,
+            factory: "TriStateBooleanPlistTweak",
+            offValue: nil,
+            integerBoolean: false,
+            requiresCameraControl: false,
+            requiresActionButton: false,
+            requiresHomeButton: false,
+            requiresAlwaysOn: false,
+            warning: "Reader traced on iOS 27.0.1. Device delivery and visible effect are unverified.",
+            requires: [],
+            exclusiveWith: nil,
+            unavailableReason: nil,
+            supportedModels: []
+        ),
         TweakSpec(
             id: "SBComingFromUserPowerDown",
             section: .springboard,

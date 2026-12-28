@@ -51,6 +51,9 @@ SECTION_CASES = {
     "SPRINGBOARD": "springboard",
     "INTERNAL": "internalOptions",
 }
+# Sections the mobile port does not carry. Supervision was removed with its page
+# (see docs/tweak-port.md §3.3): it only recorded intent, never wrote a keybag.
+SKIPPED_SECTIONS = {"SUPERVISION"}
 KIND_CASES = {"SWITCH": "toggle", "TEXT": "text", "NUMBER": "number",
               "POSTER_ARCHIVE": "posterArchive", "WALLPAPER": "wallpaper",
               "POSTER_FLAG": "posterFlag"}
@@ -80,6 +83,7 @@ SUPPORTED_NAMED_FACTORIES = {
     "GlassLegibilityTweak", "DisableDynamicIslandTweak",
     "PosterKitOverrides", "WallpaperPreferencesTweak",
     "HandoffPreferenceTweak", "DuoLimitedResizingApp",
+    "UIKitAnimationScaleTweak", "SettingsBooleanTweak", "SettingsTextTweak",
 }
 
 # How many registry rows one chunk file carries.  Small files of small
@@ -214,7 +218,7 @@ def emit_spec(w, spec) -> None:
             w(f"            flagNames: [{', '.join(swift_string(x) for x in instance.flag_names)}],")
     if factory == "NestedNumericPreference":
         w(f"            childKey: {swift_string(instance.child)},")
-    w(f"            showWhenUnavailable: {'true' if spec.show_when_unavailable else 'false'},")
+    w(f"            showWhenUnavailable: {'true' if getattr(spec, 'show_when_unavailable', False) else 'false'},")
     w(f"            factory: {swift_string(factory)},")
     w(f"            offValue: {swift_value(instance.off_value) if factory == 'ExperimentalBooleanPlistTweak' else 'nil'},")
     w(f"            integerBoolean: {'true' if getattr(instance, 'integer_value', False) else 'false'},")
@@ -302,6 +306,8 @@ def emit(main: list[str], chunks: list[tuple[str, list[str]]],
     w("/// A tweaks-page section.  Raw values match GoldenNugget's `Section` enum.")
     w("enum TweakSection: String, CaseIterable, Identifiable, Sendable {")
     for member in Section:
+        if member.name in SKIPPED_SECTIONS:
+            continue
         w(f"    case {SECTION_CASES[member.name]} = {swift_string(member.value)}")
     # Daemons is not a member of the reference's `Section`: upstream renders it
     # as its own page built in code (`load_daemons()` plus `gui/ios/daemons.py`)
@@ -336,6 +342,7 @@ def emit(main: list[str], chunks: list[tuple[str, list[str]]],
     w("/// one plist, and GoldenNugget iterates `tweaks` in this same order, so a")
     w("/// later key wins exactly as it does upstream.  Do not sort this array.")
     w("enum TweakCatalog {")
+    SPECS = [spec for spec in SPECS if spec.section.name not in SKIPPED_SECTIONS]
     for index in range(0, len(SPECS), CHUNK_SIZE):
         part = SPECS[index:index + CHUNK_SIZE]
         number = index // CHUNK_SIZE

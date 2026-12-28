@@ -56,7 +56,7 @@ enum ResetPage: String, CaseIterable, Identifiable, Sendable {
             return [.globalPreferences, .globalPreferencesHomeDomain, .appStore,
                     .backboardd, .coreMotion, .pasteboard, .notes, .accessibility]
         case .daemons:
-            return [.disabledDaemons, .ota]
+            return [.disabledDaemons]
         }
     }
 }

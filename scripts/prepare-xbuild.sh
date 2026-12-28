@@ -162,6 +162,15 @@ build_llvm() {
   command -v ninja >/dev/null 2>&1 || die "ninja is required to build LLVM"
   mkdir -p "$PREP" "$PREP/bin" "$BACKUP"
 
+  if [[ -n "${XBUILD_LD64:-}" && -x "${XBUILD_LD64:-}" ]]; then
+    installed="${XBUILD_LD64}"
+    if "$installed" --version 2>/dev/null | head -1 | grep -q LLD; then
+      log "using XBUILD_LD64: $installed ($(ld64_version "$installed"))"
+      touch "$stamp"
+      return 0
+    fi
+  fi
+
   if [[ ! -d "$LLVM_SRC/.git" ]]; then
     log "cloning LLVM $LLVM_TAG (sparse: llvm, lld, libc, libunwind, cmake, third-party)"
     rm -rf "$LLVM_SRC"
@@ -171,6 +180,10 @@ build_llvm() {
   else
     if [[ ! -d "$LLVM_SRC/libc" || ! -d "$LLVM_SRC/libunwind" || ! -d "$LLVM_SRC/third-party/siphash" ]]; then
       git -C "$LLVM_SRC" sparse-checkout add libc libunwind third-party
+    fi
+    if [[ ! -d "$LLVM_SRC/llvm" ]]; then
+      log "llvm directory missing in existing checkout; re-materializing llvm and lld"
+      git -C "$LLVM_SRC" sparse-checkout set llvm lld libc libunwind cmake third-party
     fi
     log "using existing LLVM source: $LLVM_SRC"
   fi
