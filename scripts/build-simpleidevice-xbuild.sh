@@ -91,6 +91,116 @@ if [[ -L "$SDK" ]]; then SDK="$(readlink -f "$SDK")"; fi
 echo "SDK:        $SDK"
 
 # ---------------------------------------------------------------------------
+# Dependencies: clone (shallow) and build everything for iOS
+# ---------------------------------------------------------------------------
+
+DEPS="$ROOT/build/xbuild-deps"
+mkdir -p "$DEPS"
+
+cclone() { # url dir
+  if [[ ! -d "$2/.git" ]]; then
+    rm -rf "$2"
+    git clone --depth 1 "$1" "$2"
+  fi
+}
+
+LD64=""
+for c in "/home/awesomenull/xcode27.3/Xcode.app/Contents/toolset/bin/ld64.lld" \
+         "$HOME/.swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld"; do
+  [[ -x "$c" ]] && { LD64="$c"; break; }
+done
+[[ -n "$LD64" ]] || die "ld64.lld not found"
+
+# OpenSSL
+if [[ ! -f "$DEPS/openssl/lib/libssl.a" ]]; then
+  log "cloning OpenSSL"
+  cclone https://github.com/openssl/openssl.git "$DEPS/openssl-src"
+  log "building OpenSSL for iOS"
+  (
+    cd "$DEPS/openssl-src"
+    ./Configure ios64-cross no-shared no-tests --prefix="$DEPS/openssl" >/dev/null 2>&1 || true
+    make clean >/dev/null 2>&1 || true
+    make CC="clang --target=arm64-apple-ios$DEPLOYMENT_TARGET -isysroot $SDK" \
+         CNF_CFLAGS="-fno-common" \
+         CFLAGS="-O2 -fPIC -I. -Iinclude" \
+         build_libs -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" >/dev/null 2>&1
+    make install_dev >/dev/null 2>&1
+  )
+  [[ -f "$DEPS/openssl/lib/libssl.a" ]] || die "OpenSSL build failed"
+fi
+
+# curl
+if [[ ! -f "$DEPS/curl/lib/libcurl.a" ]]; then
+  log "cloning curl"
+  cclone https://github.com/curl/curl.git "$DEPS/curl-src"
+  log "building curl for iOS"
+  OSSL="$DEPS/openssl"
+  rm -rf "$DEPS/curl-src/build"
+  cmake -S "$DEPS/curl-src" -B "$DEPS/curl-src/build" \
+    -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64 \
+    -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_C_COMPILER_TARGET="arm64-apple-ios$DEPLOYMENT_TARGET" \
+    -DCMAKE_SYSROOT="$SDK" \
+    -DCMAKE_INSTALL_PREFIX="$DEPS/curl" \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DCURL_USE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$OSSL" \
+    -DCMAKE_C_FLAGS="-I$OSSL/include" \
+    -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=$LD64 -Xlinker -arch -Xlinker arm64 -Xlinker -platform_version -Xlinker ios -Xlinker $DEPLOYMENT_TARGET -Xlinker $DEPLOYMENT_TARGET" \
+    -DCURL_ZLIB=OFF -DCURL_ZSTD=OFF -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF \
+    -DUSE_NGHTTP2=OFF -DCURL_BROTLI=OFF -DUSE_LIBIDN2=OFF \
+    -DCURL_DISABLE_LDAP=ON -DCURL_DISABLE_TELNET=ON -DCURL_DISABLE_DICT=ON \
+    -DCURL_DISABLE_TFTP=ON -DCURL_DISABLE_RTSP=ON -DCURL_DISABLE_POP3=ON \
+    -DCURL_DISABLE_IMAP=ON -DCURL_DISABLE_SMTP=ON -DCURL_DISABLE_GOPHER=ON \
+    -DCURL_DISABLE_MQTT=ON >/dev/null 2>&1
+  sed -i 's/ -I\/usr\/include//g' "$DEPS/curl-src/build/lib/CMakeFiles/libcurl_static.dir/flags.make" 2>/dev/null || true
+  cmake --build "$DEPS/curl-src/build" --target install >/dev/null 2>&1
+  [[ -f "$DEPS/curl/lib/libcurl.a" ]] || die "curl build failed"
+fi
+
+# libimobiledevice-glue
+if [[ ! -f "$DEPS/glue/lib/libimobiledevice-glue-1.0.a" ]]; then
+  log "cloning libimobiledevice-glue"
+  cclone https://github.com/libimobiledevice/libimobiledevice-glue.git "$DEPS/libimobiledevice-glue"
+  log "building libimobiledevice-glue for iOS"
+  mkdir -p "$DEPS/glue/lib"
+  objs=()
+  for f in "$DEPS/libimobiledevice-glue"/src/*.c; do
+    o="$DEPS/glue/$(basename "$f" .c).o"
+    clang --target="arm64-apple-ios$DEPLOYMENT_TARGET" -isysroot "$SDK" \
+      -I "$DEPS/libimobiledevice-glue/include" -I "$SDK/usr/include" \
+      -DHAVE_GETIFADDRS=1 -DHAVE_NET_IF_DL_H=1 -D__APPLE__=1 \
+      -DPACKAGE_VERSION='"1.0.0"' \
+      -c "$f" -o "$o" >/dev/null 2>&1 || die "glue compile failed: $f"
+    objs+=("$o")
+  done
+  llvm-ar crs "$DEPS/glue/lib/libimobiledevice-glue-1.0.a" "${objs[@]}"
+  [[ -f "$DEPS/glue/lib/libimobiledevice-glue-1.0.a" ]] || die "glue archive failed"
+fi
+
+# libusbmuxd
+if [[ ! -f "$DEPS/usbmuxd/lib/libusbmuxd-2.0.a" ]]; then
+  log "cloning libusbmuxd"
+  cclone https://github.com/libimobiledevice/libusbmuxd.git "$DEPS/libusbmuxd"
+  log "building libusbmuxd for iOS"
+  mkdir -p "$DEPS/usbmuxd/lib"
+  clang --target="arm64-apple-ios$DEPLOYMENT_TARGET" -isysroot "$SDK" \
+    -I "$DEPS/libusbmuxd/include" -I "$DEPS/libimobiledevice-glue/include" \
+    -I "$SDK/usr/include" \
+    -DHAVE_STPNCPY=1 -DPACKAGE_VERSION='"2.0.2"' \
+    -c "$DEPS/libusbmuxd/src/libusbmuxd.c" \
+    -o "$DEPS/usbmuxd/libusbmuxd.o" >/dev/null 2>&1 || die "usbmuxd compile failed"
+  llvm-ar crs "$DEPS/usbmuxd/lib/libusbmuxd-2.0.a" "$DEPS/usbmuxd/libusbmuxd.o"
+  [[ -f "$DEPS/usbmuxd/lib/libusbmuxd-2.0.a" ]] || die "usbmuxd archive failed"
+fi
+
+# Point header search at the freshly built dependencies.
+LIBPLIST_INCLUDE="${LIBPLIST_INCLUDE:-$SDK/usr/include}"
+GLUE_INCLUDE="$DEPS/libimobiledevice-glue/include"
+USBMUXD_INCLUDE="$DEPS/libusbmuxd/include"
+OPENSSL_INCLUDE="$DEPS/openssl/include"
+CURL_INCLUDE="$DEPS/curl/include"
+
+# ---------------------------------------------------------------------------
 # Headers
 # ---------------------------------------------------------------------------
 
@@ -112,18 +222,41 @@ first_dir LIBPLIST_INCLUDE "libplist headers" "plist/plist.h" \
   "$SDK/usr/include" "$SID_SRC/../libplist/include"
 GLUE_INCLUDE="${GLUE_INCLUDE:-}"
 first_dir GLUE_INCLUDE "libimobiledevice-glue headers" "libimobiledevice-glue/glue.h" \
-  "$SID_SRC/../libimobiledevice-glue/include"
+  "$SID_SRC/../libimobiledevice-glue/include" \
+  "$ROOT/Vendor/libimobiledevice.xcframework/ios-arm64/Headers"
 USBMUXD_INCLUDE="${USBMUXD_INCLUDE:-}"
 first_dir USBMUXD_INCLUDE "libusbmuxd headers" "usbmuxd.h" \
-  "$SID_SRC/../libusbmuxd/include" "$SID_SRC/../libusbmuxd/inc"
+  "$SID_SRC/../libusbmuxd/include" "$SID_SRC/../libusbmuxd/inc" \
+  "$ROOT/Vendor/libimobiledevice.xcframework/ios-arm64/Headers"
 OPENSSL_INCLUDE="${OPENSSL_INCLUDE:-}"
 first_dir OPENSSL_INCLUDE "OpenSSL headers" "openssl/ssl.h" \
   "$SID_SRC/../openssl/include" "$ROOT/build/xbuild-prep/openssl/include" \
-  "$SDK/usr/include" "/tmp/openssl-ios/include" "/tmp/openssl_inc"
+  "$SDK/usr/include" "/tmp/openssl-ios/include" "/tmp/openssl_inc" \
+  "/usr/include"
 CURL_INCLUDE="${CURL_INCLUDE:-}"
 first_dir CURL_INCLUDE "curl headers" "curl/curl.h" \
   "$SID_SRC/../curl/include" "$ROOT/build/xbuild-prep/curl/include" \
-  "/tmp/curl_inc" "/usr/include"
+  "/tmp/curl_inc" "/usr/include" "/usr/include/x86_64-linux-gnu"
+
+# Host include directories such as /usr/include also contain libc headers that
+# must not shadow the iPhoneOS SDK's own headers.  Re-root openssl/curl under a
+# private directory that exposes only those subdirectories.
+if [[ -f "$OPENSSL_INCLUDE/openssl/ssl.h" ]]; then
+  mkdir -p "$WORK/openssl-include/openssl"
+  rm -rf "$WORK/openssl-include/openssl"
+  mkdir -p "$WORK/openssl-include/openssl"
+  cp -a "$OPENSSL_INCLUDE/openssl/." "$WORK/openssl-include/openssl/"
+  if [[ -d /usr/include/x86_64-linux-gnu/openssl ]]; then
+    cp -a /usr/include/x86_64-linux-gnu/openssl/. "$WORK/openssl-include/openssl/"
+  fi
+  OPENSSL_INCLUDE="$WORK/openssl-include"
+fi
+if [[ -f "$CURL_INCLUDE/curl/curl.h" ]]; then
+  mkdir -p "$WORK/curl-include"
+  rm -rf "$WORK/curl-include/curl"
+  ln -sfn "$CURL_INCLUDE/curl" "$WORK/curl-include/curl"
+  CURL_INCLUDE="$WORK/curl-include"
+fi
 
 echo "libplist:   $LIBPLIST_INCLUDE"
 echo "openssl:    $OPENSSL_INCLUDE"
@@ -156,7 +289,7 @@ for a in "\$@"; do
   [[ "\$a" == "-fmodules" ]] && continue
   args+=("\$a")
 done
-exec "$REAL_CLANG" "\${args[@]}"
+exec "$REAL_CLANG" -m64 "\${args[@]}"
 EOF
 chmod +x "$TOOLCHAIN/clang"
 
@@ -184,7 +317,17 @@ chmod +x "$TOOLCHAIN/libtool"
 # ---------------------------------------------------------------------------
 
 if [[ -f "$SID_SRC/config.h" ]]; then
-  CONFIG_INCLUDE="$SID_SRC"
+  CONFIG_INCLUDE="$WORK/config"
+  mkdir -p "$CONFIG_INCLUDE"
+  python3 - "$SID_SRC/config.h" "$CONFIG_INCLUDE/config.h" <<'PY'
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+s = open(src).read()
+s = s.replace('#define SID_KEYRING_BACKEND "libsecret"', '#define SID_KEYRING_BACKEND "keychain"')
+s = s.replace('#define SID_KEYRING_LIBSECRET 1', '/* #undef SID_KEYRING_LIBSECRET */')
+s = s.replace('/* #undef SID_KEYRING_KEYCHAIN */', '#define SID_KEYRING_KEYCHAIN 1')
+open(dst, 'w').write(s)
+PY
 else
   CONFIG_INCLUDE="$WORK/config"
   mkdir -p "$CONFIG_INCLUDE"
@@ -334,6 +477,13 @@ if [[ $INSTALL -eq 1 ]]; then
   DEST="$SID_SRC/src/.libs/libimobiledevice-1.0.a"
   mkdir -p "$(dirname "$DEST")"
   cp "$BUILT" "$DEST"
+  # Copy dependency archives so the Swift package can resolve them.
+  cp "$DEPS/openssl/lib/libcrypto.a" "$SID_SRC/src/.libs/libcrypto.a" 2>/dev/null || true
+  cp "$DEPS/openssl/lib/libssl.a" "$SID_SRC/src/.libs/libssl.a" 2>/dev/null || true
+  cp "$DEPS/curl/lib/libcurl.a" "$SID_SRC/src/.libs/libcurl.a" 2>/dev/null || true
+  cp "$DEPS/glue/lib/libimobiledevice-glue-1.0.a" "$SID_SRC/src/.libs/libimobiledevice-glue-1.0.a" 2>/dev/null || true
+  cp "$DEPS/usbmuxd/lib/libusbmuxd-2.0.a" "$SID_SRC/src/.libs/libusbmuxd-2.0.a" 2>/dev/null || true
+  cp "$SDK/usr/lib/libplist-2.0.a" "$SID_SRC/src/.libs/libplist-2.0.a" 2>/dev/null || true
   log "installed $DEST"
 else
   echo "not installed; archive left at $BUILT"

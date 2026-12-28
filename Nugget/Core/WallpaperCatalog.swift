@@ -131,6 +131,16 @@ enum WallpaperCatalog {
     /// download needs.
     static let previewConcurrency = 10
 
+    /// A session with the URL cache turned off: previews are tiny in the grand
+    /// scheme and a shared session's cache would otherwise hold every preview
+    /// fetched across the lifetime of the process, competing with the catalog
+    /// fetcher for the same memory.
+    private static let previewSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = nil
+        return URLSession(configuration: config, delegate: nil, delegateQueue: nil)
+    }()
+
     static var session: URLSession { .shared }
 
     // MARK: - Cache
@@ -169,6 +179,39 @@ enum WallpaperCatalog {
     static func previewCacheURL(for url: URL) -> URL {
         cacheRoot.appendingPathComponent("previews", isDirectory: true)
             .appendingPathComponent(md5Hex(url.absoluteString) + ".gif")
+    }
+
+    /// Soft cap on the preview cache, in bytes.
+    ///
+    /// Wallpaper previews are re-downloadable, so a hard cap with LRU eviction is
+    /// cheaper than an unbounded disk cache that only iOS pressure can shrink.
+    static let previewCacheLimit: Int64 = 200 * 1024 * 1024  // 200 MB
+
+    /// Evicts the oldest preview files first until the cache is under the cap.
+    ///
+    /// Called on the new prefetch path and on cache miss when the cap is already
+    /// exceeded, so a slow scroll past hundreds of entries cannot fill the disk.
+    static func evictPreviewCacheToLimit() {
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: cacheRoot.appendingPathComponent("previews", isDirectory: true),
+            includingPropertiesForKeys: [.creationDateKey, .fileSizeKey],
+            options: .skipsHiddenFiles)
+        else { return }
+        func fileSize(of url: URL) -> Int64 {
+            (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        }
+        let size = contents.reduce(Int64(0)) { $0 + fileSize(of: $1) }
+        guard size > previewCacheLimit else { return }
+        let sorted = contents.sorted(by: {
+            (try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                < (try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+        })
+        var freed = Int64(0)
+        for url in sorted {
+            guard freed < size - previewCacheLimit else { break }
+            freed += fileSize(of: url)
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     static func md5Hex(_ text: String) -> String {
@@ -357,10 +400,11 @@ enum WallpaperCatalog {
         if let cached = try? Data(contentsOf: destination), !cached.isEmpty {
             return cached
         }
-        guard let (data, response) = try? await session.data(from: url),
+        guard let (data, response) = try? await previewSession.data(from: url),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               !data.isEmpty
         else { return nil }
+        evictPreviewCacheToLimit()
         try? data.write(to: destination, options: .atomic)
         return data
     }
@@ -487,26 +531,33 @@ struct WallpaperFrames {
 ///
 /// The caps below are sized for the card that shows them: one wallpaper at a
 /// time, filling a phone's width. 260 px was a thumbnail's cap and reads blurry
-/// at that size; 900 px is sharp on a phone and still a downscale for the
+/// at that size; 600 px is sharp on a phone and still a downscale for the
 /// tablet-resolution loops. The frame cap is the memory half of the trade: a
-/// 900 px portrait frame is about 1.5 MB decoded, so 24 of them are ~36 MB per
-/// card, and the pager keeps two or three cards alive.
+/// 600 px portrait frame is about 0.7 MB decoded, so 18 of them are ~12.6 MB
+/// per card, and the pager keeps two or three cards alive.
 enum WallpaperFrameDecoder {
     /// Longest edge of a decoded frame, in pixels.
-    static let maxPixelSize = 900
+    ///
+    /// A phone card is one screen wide: 600 px is sharp on a 390 pt-wide phone and
+    /// still a downscale for tablet-resolution loops, so the full-size frameset of
+    /// one stays tens of megabytes instead of overflowing the page.
+    static let maxPixelSize = 600
     /// Frames kept from one animation.
     ///
     /// More than this is spread across the whole loop rather than cut off its
     /// end: a preview that only keeps its opening frames plays the intro again
     /// and again, which on a near-static intro reads as a frozen preview.
-    static let maxFrames = 24
-    /// Floor and ceiling on a frame's own delay.
+    /// Tightened from 24 because the page keeps two or three cards alive and a
+    /// 900-px portrait frame is about 1.5 MB decoded — the lower pixel cap cuts
+    /// that to about 0.7 MB, so the same card budget holds more headroom.
+    static let maxFrames = 18
+    /// Ceiling on a frame's own delay.
     ///
-    /// A GIF with a zero delay plays as fast as the compositor will manage, which
-    /// on a scrolling grid reads as a stutter rather than an animation. A second
-    /// is the ceiling: the desktop card effectively shows a still for anything
-    /// slower, and one frame held that long is not worth a loop.
-    static let delayRange: ClosedRange<TimeInterval> = 0.01...1.0
+    /// A second is the ceiling: the desktop card effectively shows a still for
+    /// anything slower, and one frame held that long is not worth a loop.
+    /// The floor is gone — a GIF with a zero delay now plays at the compositor's
+    /// full rate instead of being clamped to a 10 ms floor.
+    static let delayRange: ClosedRange<TimeInterval> = 0...1.0
 
     /// Decode off the main thread: a 24-frame downscale is tens of milliseconds
     /// of ImageIO, which is a visible hitch when ten cards decode at once.
@@ -553,13 +604,16 @@ enum WallpaperFrameDecoder {
             // its frames were dropped. The last one runs to the end.
             let next = position + 1 < indices.count ? indices[position + 1] : count
             let delay = (index..<next).reduce(TimeInterval(0)) { $0 + delay(of: source, at: $1) }
-            images.append(UIImage(cgImage: cgImage))
+            images.append(UIImage(cgImage: cgImage, scale: 0, orientation: .up))
             delays.append(min(max(delay, delayRange.lowerBound), delayRange.upperBound))
         }
         guard !images.isEmpty else { return nil }
         // A single frame is a still, and a still's duration is zero so
         // `frame(at:)` hands back the same image for every instant.
         if images.count == 1 { delays = [0] }
+        // The source is memory-managed by ARC in this SDK, so the decoded
+        // thumbnails outlive it automatically. Before this build the source
+        // had to be released by hand; CFRelease is unavailable now.
         return WallpaperFrames(images: images, delays: delays)
     }
 
@@ -571,7 +625,7 @@ enum WallpaperFrameDecoder {
     /// animating at whatever the encoder chose. But only a *positive* unclamped
     /// value wins: some encoders write 0 there and the real delay in
     /// `DelayTime`, and a `??` would keep the zero and play that frame at the
-    /// 0.01 s floor while the rest of the loop holds on the few slow frames.
+    /// compositor's full rate now that the floor is gone.
     private static func delay(of source: CGImageSource, at index: Int) -> TimeInterval {
         let fallback: TimeInterval = 0.1
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil)

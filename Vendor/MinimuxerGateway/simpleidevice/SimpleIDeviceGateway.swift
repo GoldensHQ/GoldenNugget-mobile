@@ -15,6 +15,18 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     public let pairingFileTypeValue: PairingProtocol = .unknown
 
     private let lock = NSLock()
+    /// Serializes every simpleidevice C-FFI operation and connection teardown.
+    ///
+    /// `withFFIDispatch` runs its body on the global concurrent queue, so two
+    /// async calls used to enter the FFI at once.  They all share one `Device`
+    /// (one `sid_device_t`) and one tunnel, and libimobiledevice's handles are
+    /// not thread-safe: a heartbeat or an identity poll landing while a backup
+    /// is streaming races on the same handle and segfaults.  A serial queue
+    /// keeps one FFI body in flight at a time; `invalidateConnection()` goes
+    /// through the same queue so it can never close a handle a running call is
+    /// still using.
+    private let ffiQueue = DispatchQueue(label: "com.goldennugget.simpleidevice.ffi")
+    private let ffiQueueKey = DispatchSpecificKey<Bool>()
     private var rpPairing: RemotePairingPairing?
     private var pairRecord: PairRecord?
     private var pairingFile: (any PairingFile)?
@@ -26,6 +38,11 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
 
     public override init() throws {
         try super.init()
+        ffiQueue.setSpecific(key: ffiQueueKey, value: true)
+    }
+
+    private var isOnFFIQueue: Bool {
+        DispatchQueue.getSpecific(key: ffiQueueKey) == true
     }
 
     // MARK: - Connection helpers
@@ -98,12 +115,19 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public override func invalidateConnection() {
-        lock.lock()
-        defer { lock.unlock() }
-        device?.close()
-        device = nil
-        tunnel?.close()
-        tunnel = nil
+        let close: @Sendable () -> Void = {
+            self.lock.lock()
+            defer { self.lock.unlock() }
+            self.device?.close()
+            self.device = nil
+            self.tunnel?.close()
+            self.tunnel = nil
+        }
+        if isOnFFIQueue {
+            close()
+        } else {
+            ffiQueue.async { close() }
+        }
     }
 
     // MARK: - Pairing file / logging
@@ -114,7 +138,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func start(pairingFileContent: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             let parsed = try PairingFileParser.parse(content: pairingFileContent)
             self.pairingFile = parsed
             self.pairingFileType = parsed.mode
@@ -159,9 +183,22 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
 
     public func probeLockdownAlive() -> Bool {
         guard pairingFileType == .rppairing else { return true }
+        // Open an independent tunnel/device instead of touching the shared one:
+        // this probe runs while a parked backup owns the gateway's connection,
+        // and must neither race on its `sid_device_t` nor wait behind it.
+        lock.lock()
+        let ip = deviceEndpointIp
+        let rp = rpPairing
+        lock.unlock()
+        guard let ip, let rp else { return false }
         do {
-            try ensureRPConnection()
-            guard let device else { return false }
+            let tunnel = try RemotePairingTunnel(host: ip,
+                                                 port: getPort(for: .rppairing),
+                                                 pairing: rp,
+                                                 timeoutMs: 30000)
+            defer { tunnel.close() }
+            let device = try Device(tunnel: tunnel)
+            defer { device.close() }
             // RSD already carries the device's UDID from the handshake, so a
             // successful connection is proof of life.  The lockdown GetValue RPC
             // below is a *secondary* check: it is the one that fails on devices
@@ -176,7 +213,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func fetchUDID() async throws -> String? {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             switch self.pairingFileType {
             case .rppairing:
@@ -227,7 +264,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func getLockdownValue(key: String) async throws -> String? {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             if let value = try? device.getValue(key: key) {
@@ -245,7 +282,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func getLockdownBool(key: String, domain: String) async throws -> Bool? {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             if let value = try? device.getValue(domain: domain, key: key) {
@@ -261,7 +298,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func getLockdownValue(key: String, domain: String) async throws -> String? {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             if let value = try? device.getValue(domain: domain, key: key) {
@@ -281,7 +318,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     // MARK: - DDI / mounter
 
     public func isDDIMounted() async throws -> Bool {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let mounter = try device.mounter()
@@ -304,7 +341,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func mountDeveloperImage(image: Data, signature: Data) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let mounter = try device.mounter()
@@ -316,7 +353,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func mountPersonalizedDdi(image: Data, trustcache: Data, manifest: Data) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let mounter = try device.mounter()
@@ -338,7 +375,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     // MARK: - Profiles
 
     public func installProvisioningProfile(profile: Data) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let misagent = try device.misagent()
@@ -348,7 +385,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func removeProvisioningProfile(id: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let misagent = try device.misagent()
@@ -358,7 +395,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func dumpProfiles(docsPath: String) async throws -> String {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let misagent = try device.misagent()
@@ -406,7 +443,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     // MARK: - Apps
 
     public func removeApp(bundleId: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let proxy = try device.installationProxy()
@@ -416,7 +453,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func sendIpaAfc(bundleId: String, ipaBytes: Data) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -431,7 +468,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func sendAppBundleAfc(bundleId: String, appURL: URL) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -466,7 +503,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func installIpa(bundleId: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let proxy = try device.installationProxy()
@@ -480,7 +517,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func installAppBundle(bundleId: String, appName: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let proxy = try device.installationProxy()
@@ -494,7 +531,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func wipeContainer(identifier: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: identifier, documents: false)
@@ -516,7 +553,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
               let major = Int(majorStr) else {
             throw DeviceGatewayError(.serviceError, reason: "Failed to get product version for JIT")
         }
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             if major < 17 {
@@ -553,7 +590,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func debugProcess(pid: UInt32) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let debug = try device.debugserver()
@@ -568,7 +605,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     // MARK: - Heartbeat
 
     public func performHeartbeat(interval: UInt64) async throws -> UInt64 {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let hb = try device.heartbeat()
@@ -588,7 +625,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         onReady: @escaping @Sendable (String, UInt16, [String: String]) -> Void,
         onPin: @escaping @Sendable (String) -> Void
     ) async throws -> PairedDeviceRecord {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             // This runs before a pairing record exists, so do not require the
             // gateway to have been started/initialised yet.
             let result = try acceptPairableHost(
@@ -623,7 +660,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         outPath: String,
         onRequestPin: @escaping @Sendable (@escaping @Sendable (String) -> Void) -> Void
     ) async throws -> PairedDeviceRecord {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             guard !targetIp.isEmpty, targetPort > 0 else {
                 throw DeviceGatewayError(.invalidTargetEndpoint, reason: "Target endpoint IP (\(targetIp)) or port (\(targetPort)) is invalid")
@@ -654,7 +691,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     // MARK: - AFC container (house_arrest)
 
     public func afcListDirectory(bundleId: String, path: String) async throws -> [String] {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -664,7 +701,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcReadFile(bundleId: String, path: String) async throws -> Data {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -674,7 +711,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcGetFileInfo(bundleId: String, path: String) async throws -> (isDirectory: Bool, fileSize: Int64) {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -687,7 +724,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     // MARK: - AFC filesystem
 
     public func afcVolumeInfo() async throws -> AfcFsVolumeInfo {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -698,7 +735,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcList(path: String) async throws -> [AfcFsEntry] {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -725,7 +762,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcEntryInfo(path: String) async throws -> AfcFsEntry {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -745,7 +782,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcRead(path: String) async throws -> Data {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -755,7 +792,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcWrite(path: String, data: Data) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -765,7 +802,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcMakeDirectory(path: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -775,7 +812,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcRename(path: String, to newPath: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -785,7 +822,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcDelete(path: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -795,7 +832,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcStreamFile(path: String, chunkSize: Int, onChunk: @escaping @Sendable (Data) throws -> Void) async throws -> Int64 {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -815,7 +852,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcStreamWrite(path: String, chunkSize: Int, nextChunk: @escaping @Sendable (Int) throws -> Data) async throws -> Int64 {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.afc()
@@ -837,7 +874,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     // MARK: - Installed apps / containers
 
     public func installedApps() async throws -> [DeviceAppInfo] {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let proxy = try device.installationProxy()
@@ -880,7 +917,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     /// One app's record as `MinimuxerApi` expects it: the fields of the
     /// device's installation-proxy record for `bundleId`.
     public func lookupApp(bundleId: String) async throws -> (bundleID: String, path: String, version: String, container: String, executableName: String?) {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let proxy = try device.installationProxy()
@@ -907,7 +944,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
 
     /// The device's own installation-proxy record for one app, as a Swift dictionary.
     public func appFactoryEntry(bundleId: String) async throws -> [String: Any] {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let proxy = try device.installationProxy()
@@ -944,7 +981,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcContainerList(bundleId: String, path: String) async throws -> [AfcFsEntry] {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -970,7 +1007,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcContainerInfo(bundleId: String, path: String) async throws -> AfcFsEntry {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -983,7 +1020,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcContainerRead(bundleId: String, path: String) async throws -> Data {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -993,7 +1030,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcContainerWrite(bundleId: String, path: String, data: Data) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -1003,7 +1040,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcContainerMakeDirectory(bundleId: String, path: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -1013,7 +1050,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcContainerRename(bundleId: String, path: String, to newPath: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -1023,7 +1060,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func afcContainerDelete(bundleId: String, path: String) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
@@ -1042,7 +1079,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         onProgress: (@Sendable (Double) -> Void)? = nil,
         delegateLog: (@Sendable (String) -> Void)? = nil
     ) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             var options = Backup2Options()
@@ -1129,7 +1166,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         onProgress: (@Sendable (Double) -> Void)? = nil,
         delegateLog: (@Sendable (String) -> Void)? = nil
     ) async throws -> [String: Any] {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             var options = Backup2Options()
@@ -1192,7 +1229,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
     }
 
     public func changeBackupPassword(oldPassword: String?, newPassword: String?) async throws {
-        try await withFFIDispatch {
+        try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
             let device = try self.ensureDevice()
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("gn-change-backup-pw").path
