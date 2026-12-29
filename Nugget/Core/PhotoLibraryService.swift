@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 @preconcurrency import Photos
 import UniformTypeIdentifiers
 
@@ -116,23 +117,116 @@ final class PhotoLibraryService: PhotoMediaBackup.Service, @unchecked Sendable {
 
     // MARK: - Restore
 
+    /// Add the stored copies one by one, each in its own change block.
+    ///
+    /// All files in one transaction looked cheaper, but Photos rejects the
+    /// whole batch when any single resource is invalid — which the AFC store's
+    /// `DCIM` pull can contain (sidecars, unknown containers) — and reports only
+    /// the generic `PHPhotosErrorDomain -1`. One transaction per file keeps one
+    /// bad file from blocking every other photo, and this method says which
+    /// file failed and why.
+    ///
+    /// The resource type and uniform type identifier come from the file's own
+    /// bytes, not from the manifest's `isVideo` flag or the stored extension:
+    /// a wrong kind or an extension that does not match the data is the other
+    /// common cause of the same error. When the stored extension does not match
+    /// the sniffed type, the file is copied to a short-lived copy with the right
+    /// extension under `Documents` (Photos rejects import files from `tmp`).
     func restore(_ assets: [PhotoMediaBackup.RestoreAsset],
                  onProgress: @Sendable (String) -> Void) async throws {
         guard !assets.isEmpty else { return }
+        var added = 0
+        var skipped = 0
+        var failures: [String] = []
+
+        for item in assets {
+            let prepared: PreparedAsset
+            do {
+                prepared = try Self.prepare(item)
+            } catch {
+                skipped += 1
+                onProgress("Photos: skipped \(item.filename) — \(error.localizedDescription)")
+                continue
+            }
+            defer {
+                if let temporary = prepared.temporary {
+                    try? FileManager.default.removeItem(at: temporary)
+                }
+            }
+            do {
+                try await Self.createAsset(prepared)
+                added += 1
+                onProgress("Photos: added \(item.filename)")
+            } catch {
+                let reason = Self.describe(error)
+                failures.append("\(item.filename) (\(reason))")
+                onProgress("Photos: \(item.filename) failed — \(reason)")
+            }
+        }
+
+        if !failures.isEmpty {
+            let shown = failures.prefix(3).joined(separator: "; ")
+            let more = failures.count > 3 ? "; …" : ""
+            throw GoldenNuggetError("Photos: added \(added) of \(assets.count) file(s); "
+                + "\(failures.count) failed: \(shown)\(more). "
+                + "The copies that succeeded are already in the photo library.")
+        }
+        if added == 0, skipped > 0 {
+            throw GoldenNuggetError("Photos: the media store holds \(skipped) file(s) "
+                + "that are not photos or videos — nothing was added to the library.")
+        }
+    }
+
+    /// One stored file resolved to what Photos should create from it.
+    private struct PreparedAsset {
+        let url: URL
+        let type: PHAssetResourceType
+        let uniformTypeIdentifier: String
+        /// A renamed copy to import instead of `url`, removed after the attempt.
+        let temporary: URL?
+    }
+
+    private static func prepare(_ item: PhotoMediaBackup.RestoreAsset) throws -> PreparedAsset {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: item.url.path)
+        guard attributes?[.type] as? FileAttributeType == .typeRegular,
+              ((attributes?[.size] as? NSNumber)?.int64Value ?? 0) > 0 else {
+            throw GoldenNuggetError("the stored file is missing or empty")
+        }
+        guard let classified = classify(item.url) else {
+            throw GoldenNuggetError("not a photo or video format Photos accepts")
+        }
+        let currentExtension = item.url.pathExtension.lowercased()
+        let knownExtensions = Set((classified.uti.tags[.filenameExtension] ?? [])
+            .map { $0.lowercased() })
+        if knownExtensions.contains(currentExtension) {
+            return PreparedAsset(url: item.url, type: classified.type,
+                                 uniformTypeIdentifier: classified.uti.identifier, temporary: nil)
+        }
+        // Photos decides the resource format from the extension and UTI; a
+        // mismatched extension is rejected. Import a renamed copy instead of
+        // touching the verified store file.
+        guard let preferred = classified.uti.preferredFilenameExtension, !preferred.isEmpty else {
+            throw GoldenNuggetError("no file extension for \(classified.uti.identifier)")
+        }
+        let directory = AppPaths.mediaStore.appendingPathComponent("RestoreTemp", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let temporary = directory.appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(preferred)
+        try FileManager.default.copyItem(at: item.url, to: temporary)
+        return PreparedAsset(url: temporary, type: classified.type,
+                             uniformTypeIdentifier: classified.uti.identifier, temporary: temporary)
+    }
+
+    private static func createAsset(_ asset: PreparedAsset) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             PHPhotoLibrary.shared().performChanges({
-                for item in assets {
-                    let request = PHAssetCreationRequest.forAsset()
-                    let options = PHAssetResourceCreationOptions()
-                    // The store is the backup: Photos must copy from it, not
-                    // move the only verified file out from under the store.
-                    options.shouldMoveFile = false
-                    if let type = UTType(filenameExtension: item.url.pathExtension) {
-                        options.uniformTypeIdentifier = type.identifier
-                    }
-                    request.addResource(with: item.isVideo ? .video : .photo,
-                                        fileURL: item.url, options: options)
-                }
+                let request = PHAssetCreationRequest.forAsset()
+                let options = PHAssetResourceCreationOptions()
+                // The store is the backup: Photos must copy from it, not
+                // move the only verified file out from under the store.
+                options.shouldMoveFile = false
+                options.uniformTypeIdentifier = asset.uniformTypeIdentifier
+                request.addResource(with: asset.type, fileURL: asset.url, options: options)
             }, completionHandler: { succeeded, error in
                 if succeeded {
                     continuation.resume()
@@ -142,7 +236,69 @@ final class PhotoLibraryService: PhotoMediaBackup.Service, @unchecked Sendable {
                 }
             })
         }
-        for item in assets { onProgress("Photos: added \(item.filename)") }
+    }
+
+    /// What a stored file really is, from its bytes. `nil` means Photos is not
+    /// expected to accept it (sidecars, unknown containers, text files).
+    private static func classify(_ url: URL) -> (type: PHAssetResourceType, uti: UTType)? {
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           CGImageSourceGetCount(source) > 0,
+           let typeRef = CGImageSourceGetType(source),
+           let uti = UTType(typeRef as String),
+           uti.conforms(to: .image) {
+            return (.photo, uti)
+        }
+        let header = readHeader(url)
+        let extension_ = url.pathExtension.lowercased()
+        let extensionVideo = UTType(filenameExtension: extension_)
+        if let extensionVideo, extensionVideo.conforms(to: .movie) {
+            if header.map(isVideoHeader) ?? false {
+                return (.video, extensionVideo)
+            }
+            // Unknown signature but a video extension: the old behaviour, now
+            // isolated to one file so it cannot fail a whole batch.
+            if header == nil { return (.video, extensionVideo) }
+        }
+        if let header, let brand = videoBrand(header) {
+            switch brand {
+            case "qt  ":
+                return (.video, .quickTimeMovie)
+            default:
+                if brand.hasPrefix("3g") || brand.hasPrefix("3G") {
+                    return (.video, UTType(filenameExtension: "3gp") ?? .mpeg4Movie)
+                }
+                return (.video, .mpeg4Movie)
+            }
+        }
+        return nil
+    }
+
+    private static func readHeader(_ url: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        return try? handle.read(upToCount: 16)
+    }
+
+    /// The `major_brand` of an ISO base media (MOV/MP4/M4V/3GP) file, or nil.
+    private static func videoBrand(_ header: Data) -> String? {
+        guard header.count >= 12,
+              let boxType = String(data: header[4..<8], encoding: .ascii),
+              boxType == "ftyp",
+              let brand = String(data: header[8..<12], encoding: .ascii)
+        else { return nil }
+        return brand
+    }
+
+    private static func isVideoHeader(_ header: Data) -> Bool {
+        videoBrand(header) != nil
+    }
+
+    private static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == PHPhotosErrorDomain {
+            return "PHPhotosErrorDomain \(ns.code)"
+        }
+        return "\(ns.domain) \(ns.code): \(ns.localizedDescription)"
     }
 
     /// The chunk callback can arrive on any Photos worker. One lock keeps the
