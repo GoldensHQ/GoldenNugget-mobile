@@ -116,6 +116,15 @@ enum MergedPresetExport {
         return lines.joined(separator: "\n")
     }
 
+    /// Read the v3 YAML block from a `.gnmpreset` file. The legacy v2 JSON
+    /// block and the envelope keys are intentionally ignored.
+    static func parse(_ data: Data) -> [String: Any]? {
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        let block = literalBlock(text, key: v3Key)
+        guard !block.isEmpty else { return nil }
+        return YAMLPresetParser.parse(block)
+    }
+
     /// Indent a complete preset by the two spaces a YAML literal block needs.
     private static func indented(_ text: String) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false)

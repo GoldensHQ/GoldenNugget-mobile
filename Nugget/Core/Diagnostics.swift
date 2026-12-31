@@ -172,7 +172,7 @@ enum Diagnostics {
 
                 If you know the backup password, you can instead connect to a Mac/PC,
                 uncheck "Encrypt local backup" in Finder / Apple Devices / iTunes and enter it.
-                """)
+                """, reportable: false)
         case .some(false):
             AppLog.write("preflight: encrypted local backup = OFF (plaintext Manifest.db, "
                          + "premise holds)")

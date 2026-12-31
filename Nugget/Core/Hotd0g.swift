@@ -592,13 +592,13 @@ enum Hotd0g {
                             throw GoldenNuggetError(
                                 "Hotd0g could not grant \(root): \(error.localizedDescription). "
                                 + "This iOS build no longer lets Hotd0g reach other apps' containers; "
-                                + "switch PosterBoard to \"Protective backup\" mode.")
+                                + "switch PosterBoard to \"Protective backup\" mode.", reportable: false)
                         }
                         let raw = dict(hd_list(root as NSString))
                         guard (raw["ok"] as? Bool) ?? false else {
                             let errno = raw["errnoValue"] ?? "?"
                             throw GoldenNuggetError(
-                                "Hotd0g could not list application containers (errno \(errno)).")
+                                "Hotd0g could not list application containers (errno \(errno)).", reportable: false)
                         }
                         let rawEntries = (raw["entries"] as? [Any]) ?? []
                         var containerPaths: [String] = []

@@ -147,6 +147,7 @@ def load_reference(root: Path):
                         all_rows.append(row)
 
     sys.path.insert(0, str(root))
+    from src.tweaks.daemon_descriptions import DAEMON_DESCRIPTIONS  # noqa: E402
     from src.tweaks.daemons_tweak import (  # noqa: E402
         ADDITIONAL_DAEMON_CONTROLS,
         ADDITIONAL_DAEMONS,
@@ -165,6 +166,10 @@ def load_reference(root: Path):
     ANALYTICS = []
     RISKY = []
     for name, title, information in all_rows:
+        # The desktop GUI falls back to DAEMON_DESCRIPTIONS for every row whose
+        # tuple carries an empty information string; mirror that so the catalog
+        # gets the same per-daemon descriptions.
+        information = information or DAEMON_DESCRIPTIONS.get(name) or None
         if name in analytics_names:
             ANALYTICS.append((name, title, information))
         elif name in risky_names:

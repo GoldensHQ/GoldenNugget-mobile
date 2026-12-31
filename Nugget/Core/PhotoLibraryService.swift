@@ -115,6 +115,30 @@ final class PhotoLibraryService: PhotoMediaBackup.Service, @unchecked Sendable {
             ?? resources.first { $0.type == .video }
     }
 
+    // MARK: - Delete
+
+    /// Delete every asset in the library. The caller backs up and verifies the
+    /// stored copies first; deleting needs read-write access, not add-only.
+    func deleteAll() async throws -> Int {
+        try await authorize(.readWrite)
+        let assets = PHAsset.fetchAssets(with: nil)
+        let count = assets.count
+        guard count > 0 else { return 0 }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.deleteAssets(assets)
+            }, completionHandler: { succeeded, error in
+                if succeeded {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: error
+                        ?? GoldenNuggetError("Photos: the library refused to delete the photos."))
+                }
+            })
+        }
+        return count
+    }
+
     // MARK: - Restore
 
     /// Add the stored copies one by one, each in its own change block.

@@ -7,8 +7,7 @@ The eight findings from the October 17 audit have been addressed:
 - Media operations reserve the store for the whole transfer. Clear and a second transfer cannot race journal writes. Invalid existing index data fails the pull before deletion.
 - Originals of any size can be removed once their verified copy is stored;
   restore creates Photos assets from that copy through the native permission,
-  so the former 64 MiB AFC whole-write cap is no longer part of the path.
-  Native backup exports only assets whose identity or modification date changed.
+    Native backup exports only assets whose identity or modification date changed.
 - Engine operations reserve the run before preparation. An abandoned FFI call continues to block new runs until it actually returns, protecting the shared session and backup directory. In-flight accounting starts before either cancellation racer is scheduled.
 - Pairing completion checks its generation before stopping Bonjour or ending background time. Each Rust pairing run writes its own temporary record; only the current successful run can promote it to the canonical pairing path.
 - Numeric imports use the editor's finite/range/type checks and checked integer conversion.
@@ -24,13 +23,13 @@ Run with an already booted iOS 26+ simulator:
 python3 scripts/test-audit-regressions.py --device <simulator-udid>
 ```
 
-The runner concatenates shipping Swift files into a temporary UIKit test app, omitting only imports of unavailable device modules. Production method bodies are compiled as written. AFC, Photos, Hotd0g and the RemotePairing callback backend are replaced by the adjacent hardware doubles; no physical device is contacted. The Photos double records exports and restores, so incremental backup and restore are checked without a real library.
+The runner concatenates shipping Swift files into a temporary UIKit test app, omitting only imports of unavailable device modules. Production method bodies are compiled as written. Photos, Hotd0g and the RemotePairing callback backend are replaced by the adjacent hardware doubles; no physical device is contacted. The Photos double records exports and restores, so incremental backup and restore are checked without a real library.
 
 Results and screenshot are written to `build/regression-simulator/`.
 
 All seven existing Swift regression harnesses also pass, including the previously failing status-bar check. The apply-preview harness's documented command now includes its missing dependencies.
 
-This Intel host cannot run the complete device app in Simulator: SimpleIDevice and EMProxy have no simulator slices, and the vendored device library's existing simulator slice is ARM64-only. Real RemotePairing, AFC transport, restore and sandbox escape still require an iPhone. The simulator results cover the actual Swift state/file logic with injected transport failures, not those hardware protocols.
+This Intel host cannot run the complete device app in Simulator: SimpleIDevice and EMProxy have no simulator slices, and the vendored device library's existing simulator slice is ARM64-only. Real RemotePairing, restore and sandbox escape still require an iPhone. The simulator results cover the actual Swift state/file logic with injected transport failures, not those hardware protocols.
 
 ## Native library verification
 

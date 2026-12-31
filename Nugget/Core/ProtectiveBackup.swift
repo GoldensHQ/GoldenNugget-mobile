@@ -264,7 +264,7 @@ enum ProtectiveBackup {
             throw GoldenNuggetError("Not enough free disk space: "
                 + formatter.string(fromByteCount: Int64(free))
                 + " available, at least 5 GB is required for the backup (it is "
-                + "written to \(root.path)). Free up space and try again.")
+                + "written to \(root.path)). Free up space and try again.", reportable: false)
         }
     }
 

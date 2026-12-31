@@ -108,7 +108,7 @@ enum TweakKind: Sendable {
 /// one plist, and GoldenNugget iterates `tweaks` in this same order, so a
 /// later key wins exactly as it does upstream.  Do not sort this array.
 enum TweakCatalog {
-    static let all: [TweakSpec] = registry0 + registry1 + registry2 + registry3 + registry4 + registry5 + registry6 + registry7 + registry8
+    static let all: [TweakSpec] = registry0 + registry1 + registry2 + registry3 + registry4 + registry5
 
     /// The daemon groups, appended after the registry rows.  They are not in
     /// `registry.py` upstream -- `gen-daemons-from-goldennugget.py` emits them

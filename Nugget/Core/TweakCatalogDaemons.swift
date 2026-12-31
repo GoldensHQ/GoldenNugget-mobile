@@ -50,7 +50,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Requests disabling the listed software-update services. Does not modify MobileAsset preferences or guarantee that every update mechanism is blocked."
         ),
         DaemonGroup(
             name: "GameCenter",
@@ -59,7 +59,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops Game Center sign-in, achievements and online game features."
         ),
         DaemonGroup(
             name: "Tips",
@@ -68,7 +68,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops the Tips app's background suggestions updating."
         ),
         DaemonGroup(
             name: "VPN",
@@ -77,7 +77,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops IPsec VPNs connecting."
         ),
         DaemonGroup(
             name: "ChineseLAN",
@@ -86,7 +86,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops connections to Wi-Fi networks using WAPI security."
         ),
         DaemonGroup(
             name: "HealthKit",
@@ -95,7 +95,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops apps reading or updating Health data."
         ),
         DaemonGroup(
             name: "AirPrint",
@@ -104,7 +104,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops printing from this device with AirPrint."
         ),
         DaemonGroup(
             name: "AssistiveTouch",
@@ -113,7 +113,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops AssistiveTouch's on-screen controls."
         ),
         DaemonGroup(
             name: "iCloud",
@@ -122,7 +122,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops cloud music and media tasks handled by this service."
         ),
         DaemonGroup(
             name: "InternetTethering",
@@ -131,7 +131,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops this device sharing its internet connection with other devices."
         ),
         DaemonGroup(
             name: "PassBook",
@@ -140,7 +140,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops Wallet passes loading or updating."
         ),
         DaemonGroup(
             name: "Spotlight",
@@ -149,7 +149,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops search results and suggestions updating or appearing."
         ),
         DaemonGroup(
             name: "VoiceControl",
@@ -158,7 +158,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops Siri requests and related voice features."
         ),
         DaemonGroup(
             name: "News",
@@ -167,7 +167,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops Apple News content updating in the background."
         ),
         DaemonGroup(
             name: "FamilySharing",
@@ -176,7 +176,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops family information syncing and Family Sharing notifications arriving."
         ),
         DaemonGroup(
             name: "VideoSubscriptions",
@@ -185,7 +185,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops apps signing in to a TV provider or checking access."
         ),
         DaemonGroup(
             name: "WebBookmarks",
@@ -194,7 +194,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops Safari bookmarks updating or syncing."
         ),
         DaemonGroup(
             name: "WifiLogging",
@@ -203,7 +203,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops Wi-Fi troubleshooting logs."
         ),
         DaemonGroup(
             name: "Maps",
@@ -212,7 +212,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops place searches or map information loading. The Home Screen Weather widget can show as unavailable while this is disabled."
         ),
         DaemonGroup(
             name: "SafariSuggestions",
@@ -221,7 +221,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops online suggestions used by Safari and other system search features."
         ),
         DaemonGroup(
             name: "Reminders",
@@ -230,7 +230,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops reminders syncing or alerts arriving."
         ),
         DaemonGroup(
             name: "AirPlay",
@@ -239,7 +239,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops AirPlay streaming and connections."
         ),
         DaemonGroup(
             name: "GameKitService",
@@ -248,7 +248,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Interrupts game features that depend on this helper."
         ),
         DaemonGroup(
             name: "Sidecar",
@@ -257,7 +257,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Interrupts companion-display features."
         ),
         DaemonGroup(
             name: "SpeechRecognition",
@@ -266,7 +266,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops features that turn spoken words into text."
         ),
         DaemonGroup(
             name: "MockLocation",
@@ -275,7 +275,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops development tools simulating the device's location."
         ),
         DaemonGroup(
             name: "Shazam",
@@ -284,7 +284,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops the device identifying songs with Music Recognition."
         ),
         DaemonGroup(
             name: "FollowUp",
@@ -293,7 +293,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops system reminders to finish account setup or resolve account issues."
         ),
         DaemonGroup(
             name: "Location",
@@ -302,7 +302,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops apps getting your location, including Maps and location sharing."
         ),
         DaemonGroup(
             name: "Diagnostics",
@@ -311,7 +311,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops system troubleshooting tools and reports."
         ),
         DaemonGroup(
             name: "CrashReports",
@@ -320,7 +320,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops many crash-report and system-log services."
         ),
         DaemonGroup(
             name: "CoreDuet",
@@ -329,7 +329,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops suggestions based on app use and other activity updating. Disabling it can also stop Screen Time from recording local usage."
         ),
         DaemonGroup(
             name: "Insight",
@@ -338,7 +338,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "The effect of stopping this service is unknown."
         ),
         DaemonGroup(
             name: "MediaExperience",
@@ -347,7 +347,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Interrupts Now Playing information and remote playback controls."
         ),
         DaemonGroup(
             name: "Symptomsd",
@@ -356,7 +356,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops network and app health troubleshooting information being collected."
         ),
         DaemonGroup(
             name: "StatisticalDiagnostic",
@@ -365,7 +365,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops collecting system measurements used to investigate problems."
         ),
         DaemonGroup(
             name: "WirelessDiagnostics",
@@ -374,7 +374,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops wireless troubleshooting tools and reports."
         ),
         DaemonGroup(
             name: "DuetHeuristic",
@@ -383,7 +383,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Interrupts when background work runs."
         ),
         DaemonGroup(
             name: "DuetExpert",
@@ -392,7 +392,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Interrupts activity-based suggestions and background task scheduling. Disabling it leaves hidden apps visible in the App Library and breaks Unhide; keep it enabled if you use Hide App."
         ),
         DaemonGroup(
             name: "Triald",
@@ -401,7 +401,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops Apple's feature trials and related background downloads."
         ),
         DaemonGroup(
             name: "Sociald",
@@ -410,7 +410,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Interrupts social-account features."
         ),
         DaemonGroup(
             name: "appinstallationmetricsd",
@@ -788,7 +788,7 @@ enum DaemonGroups {
             section: .disable,
             isRecommended: false,
             showsSwitch: true,
-            information: "Stops processing activity data used by system suggestions."
+            information: "Stops processing activity data used by system suggestions. Disabling it can also stop Screen Time from recording local usage."
         ),
         DaemonGroup(
             name: "ckdiscretionaryd",
@@ -2087,15 +2087,6 @@ enum DaemonGroups {
             information: "Stops wireless analytics collection."
         ),
         DaemonGroup(
-            name: "backupd",
-            title: "Disable Backup Daemon",
-            labels: ["com.apple.backupd"],
-            section: .disable,
-            isRecommended: false,
-            showsSwitch: true,
-            information: "Disrupts local and iCloud backups."
-        ),
-        DaemonGroup(
             name: "bosreporter",
             title: "Disable BOS Reporter",
             labels: ["com.apple.bosreporter"],
@@ -2678,7 +2669,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops app-usage reports; existing Screen Time restrictions can remain. Disabling it can also stop Screen Time from recording local usage."
         ),
         DaemonGroup(
             name: "AppleAds",
@@ -2687,7 +2678,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops several Apple ad and ad-privacy helpers."
         ),
         DaemonGroup(
             name: "Feedback",
@@ -2696,7 +2687,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops Feedback Assistant completing background work."
         ),
         DaemonGroup(
             name: "SettingsStats",
@@ -2705,7 +2696,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops collecting reports about how Settings is used."
         ),
         DaemonGroup(
             name: "WifiAnalytics",
@@ -2714,7 +2705,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops collecting Wi-Fi usage and connection reports."
         ),
         DaemonGroup(
             name: "AnalyticsHelper",
@@ -2723,7 +2714,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops the listed system usage-report services."
         ),
         DaemonGroup(
             name: "AudioAnalytics",
@@ -2732,7 +2723,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops collecting audio troubleshooting reports."
         ),
         DaemonGroup(
             name: "EcosystemAnalytics",
@@ -2741,7 +2732,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops collecting reports about activity across Apple devices."
         ),
         DaemonGroup(
             name: "CallAnalytics",
@@ -2750,7 +2741,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: false,
             showsSwitch: true,
-            information: nil
+            information: "Stops call-quality troubleshooting reports."
         ),
         DaemonGroup(
             name: "Metrics",
@@ -2759,7 +2750,7 @@ enum DaemonGroups {
             section: .analytics,
             isRecommended: true,
             showsSwitch: true,
-            information: nil
+            information: "Stops collecting system measurements used for troubleshooting."
         ),
     ]
 
@@ -2863,7 +2854,6 @@ enum DaemonGroups {
         "com.apple.audioanalyticsd",
         "com.apple.avatarsd",
         "com.apple.awdd",
-        "com.apple.backupd",
         "com.apple.batteryintelligenced",
         "com.apple.betaenrollmentd",
         "com.apple.biomed",

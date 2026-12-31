@@ -2,25 +2,13 @@ name: Assets.car
 
 # Produces the real `Assets.car` for the app icon with Apple's own actool.
 #
-# Why this exists: the Linux/xtool build has to ship an asset catalog, and
-# xtool cannot compile one -- it copies actool out of the darwin SDK into
-# xtool/.xtool-tmp/actool and execs it, and that copy loses the executable bit
-# (the SDK's actool is 0755, the copy lands 0664), so the launch dies with
-# ".xtool-tmp/actool is not an executable file" before any argument parsing.
-# Even with the bit restored it would fail again: that actool is arm64 Mach-O
-# and the build host is x86_64 Linux.
-#
-# The in-tree fallback (scripts/compile-car-coreui.py, driven by
-# scripts/compile-assets.sh) is a clean-room writer for coreui-car. Its
-# rendition layout is the on-device-verified ground truth, but it cannot
-# render the glass iconstack a real actool build produces — the app then
-# ships a flat icon. So the only complete source of a car is actool itself,
-# and actool only runs on macOS. This workflow is that step, isolated from
-# the app build.
+# Why this exists: a compiled `Assets.car` for the app icon, built with
+# Apple's own actool.  actool only runs on macOS.  This workflow isolates that
+# step from the app build.
 #
 # The result is uploaded as an artifact and, when the workflow is triggered
-# with `commit: true`, written back into the tree so the Linux build can ship
-# the same bytes the device would have got from Xcode.
+# with `commit: true`, written back into the tree so builds that cannot run
+# actool themselves ship the same bytes.
 
 on:
   workflow_dispatch:
@@ -69,9 +57,8 @@ jobs:
           rm -rf "$OUT"
           mkdir -p "$OUT"
 
-          # Keep in sync with project.yml / pbxproj / xtool.yml / the shim in
-          # scripts/compile-assets.sh: all four carry 26.0 and a mismatch
-          # shows up as a different rendition set rather than an error.
+          # Keep in sync with project.yml / xbuild.yml: both carry 26.0 and a
+          # mismatch shows up as a different rendition set rather than an error.
           # `AppIcon` is an Icon Composer `.icon` bundle, and actool does not
           # discover those by name from the catalog alone: with only "$CATALOG"
           # it fails with "None of the input asset catalogs contained a
@@ -156,9 +143,8 @@ jobs:
           if-no-files-found: error
 
       - name: Write Assets.car back into the tree
-        # Committed under the app bundle so the Linux build can copy it straight
-        # into build/assets and ship byte-identical bytes.  build/ is
-        # gitignored, and the bundle path is the one xtool.yml already reads.
+        # Committed under the app bundle so builds can ship byte-identical
+        # bytes.
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.commit == true }}
         run: |
           set -euo pipefail

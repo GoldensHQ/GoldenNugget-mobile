@@ -53,7 +53,7 @@ struct CommunityCatalogView: View {
                         code = ""; epoch += 1
                     } catch { message = error.localizedDescription }
                 }.disabled(code.isEmpty)
-                Button("Import .batter or portable preset") { showImporter = true }
+                Button("Import .batter or preset file") { showImporter = true }
             }
             Section("Share a Saved Preset") {
                 ForEach(GoldenNuggetPresets.list().filter { !GoldenNuggetPresets.isInternal($0) }, id: \.self) { name in
@@ -105,7 +105,7 @@ struct CommunityCatalogView: View {
         .searchable(text: $search)
         .toolbar { Button { Task { await refresh() } } label: { Image(systemName: "arrow.clockwise") }.disabled(loading) }
         .task { if entries.isEmpty { await refresh() } }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data, .zip, .json, .image]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data, .image]) { result in
             do { try importFile(result.get()) } catch { message = error.localizedDescription }
         }
         .sheet(isPresented: $showCode) {
@@ -220,7 +220,7 @@ struct CommunityCatalogView: View {
             try library.install(Data(contentsOf: url), id: "local-" + UUID().uuidString.lowercased())
             message = "Template imported."
         } else {
-            let result = PortablePreset.importFile(url)
+            let result = GoldenNuggetPresets.importPreset(from: url, newName: nil)
             guard result.0 else { throw CommunityError(result.1) }
             message = "Preset \(result.1) imported."
         }

@@ -66,29 +66,30 @@ struct GoldenNuggetPreset {
     let metadata: Metadata
     let entries: [Entry]
 
-    /// Parse a preset document.  Throws `GoldenNuggetError` when the JSON is not a
-    /// preset at all — the same "Invalid preset format" gate the reference's
-    /// `import_preset` applies (a document with neither `tweaks` nor `metadata`
-    /// is not one).
+    /// Parse a preset v3 document.  Throws `GoldenNuggetError` for anything
+    /// that is not a v3 preset (including legacy v1/v2 files).
     static func parse(_ data: Data) throws -> GoldenNuggetPreset {
-        // JSON first (the native storage format).  A v3 preset arrives as YAML
-        // text, so fall back to the YAML reader when JSON decoding fails.
+        // JSON first (the native storage format is v3 JSON). A v3 preset from
+        // outside arrives as YAML text, so fall back to the YAML reader.
         if let object = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any] {
-            guard object["tweaks"] != nil || object["metadata"] != nil else {
-                throw GoldenNuggetError("autosave.json: no \"tweaks\" or \"metadata\" — not a GoldenNugget preset")
-            }
-            return GoldenNuggetPreset(metadata: parseMetadata(object["metadata"]),
-                                      entries: parseEntries(object["tweaks"]))
+            return try parsed(object)
         }
         guard let text = String(data: data, encoding: .utf8),
               let object = YAMLPresetParser.parse(text) else {
-            throw GoldenNuggetError("preset: not valid JSON or YAML")
+            throw GoldenNuggetError("preset: not a valid v3 preset")
         }
+        return try parsed(object)
+    }
+
+    private static func parsed(_ object: [String: Any]) throws -> GoldenNuggetPreset {
         guard object["tweaks"] != nil || object["metadata"] != nil else {
             throw GoldenNuggetError("preset: no \"tweaks\" or \"metadata\" — not a GoldenNugget preset")
         }
-        return GoldenNuggetPreset(metadata: parseMetadata(object["metadata"]),
-                                  entries: parseEntries(object["tweaks"]))
+        let metadata = parseMetadata(object["metadata"])
+        guard metadata.version == GoldenNuggetAutosave.presetVersion else {
+            throw GoldenNuggetError("Unsupported preset version \(metadata.version.map(String.init) ?? "?"). Only v3 YAML and merged .gnmpreset files are supported.")
+        }
+        return GoldenNuggetPreset(metadata: metadata, entries: parseEntries(object["tweaks"]))
     }
 
     private static func parseMetadata(_ raw: Any?) -> Metadata {
@@ -176,7 +177,7 @@ struct TweakImportReport {
     /// The block written into the run log.
     var logLines: [String] {
         var out: [String] = []
-        out.append("autosave.json import: \(metadataLine)")
+        out.append("preset import: \(metadataLine)")
         out.append("  applied \(applied.count) tweak(s): \(applied.isEmpty ? "(none)" : applied.joined(separator: ", "))")
         let unsupported = skippedUnported.map { "\($0.id) — \($0.reason)" }
         if !unsupported.isEmpty {

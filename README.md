@@ -114,7 +114,7 @@ Want to see your name here? Open [Pull Request](https://github.com/GoldensHQ/Gol
 > Don't even ask me for it. It will be NEVER implemented again. 
 
 ## Requirements to build:
-Xcode 26+ or xtool with iOS 26+ SDK\
+Xcode 26+ or xbuild with iOS 26+ SDK\
 Rust (minimuxer and NeoSpring)\
 Swift 6+ (Untested with older, may work)
 macOS 15.6 Sequoia+ or Ubuntu 22.04+

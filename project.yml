@@ -32,9 +32,9 @@
 #     (`LD_RUNPATH_SEARCH_PATHS`, `ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS`)
 #     are stated explicitly in the target's `settings.base` below.
 #
-# Everything below is chosen to make an Xcode build produce the *same bundle*
-# `xtool dev build` produces, because the two are shipped from the same sources
-# and a difference between them is a bug that only shows up on device:
+# Everything below is chosen so that Xcode and xbuild produce the *same bundle*
+# from the same sources, because a difference between them is a bug that only
+# shows up on device:
 #
 #   * EMProxy is a **dynamic** xcframework slice (`@rpath/EMProxy.framework`),
 #     so it has to be copied into `Frameworks/` and re-signed — which is what
@@ -51,8 +51,8 @@
 #     producer: `…-SwiftPackageCopyFilesTaskProducer / com.apple.compilers.pbxcp
 #     Copy …/GoldenNuggetMobile.app/Frameworks/…`.
 #   * Signing is **Automatic with the personal team** (see the settings below), so
-#     ⌘R installs on a device.  Ad hoc (`CODE_SIGN_IDENTITY = "-"`, the shape
-#     xtool's signer produces) stopped being accepted for device builds in
+#     ⌘R installs on a device.  Ad hoc signing (`CODE_SIGN_IDENTITY = "-"`)
+#     stopped being accepted for device builds in
 #     Xcode 27.1 — `Ad Hoc code signing is not allowed with SDK 'iOS 27.1'` — and
 #     "no signing at all" is what ⌘R then reports as `The executable is not
 #     codesigned`.  The shipping path is unaffected: scripts/build-ipa.sh builds
@@ -120,8 +120,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: Apple Development
     DEVELOPMENT_TEAM: L7HX85L6GU
-    CURRENT_PROJECT_VERSION: 15
-    MARKETING_VERSION: 10.2
+    CURRENT_PROJECT_VERSION: 17
+    MARKETING_VERSION: 10.3
     # The app icon is an Icon Composer document (`Assets.xcassets/AppIcon.icon`),
     # not loose PNGs: it layers one glass image over an `automatic-gradient`
     # fill, and actool expands that into the light/dark/tintable renditions the
@@ -130,12 +130,10 @@ settings:
     # size — and one sitting there shadows the compiled rendition.
     #
     # actool has to be given the document as an input; see the `sources` note
-    # below.  Both builders then end up with the same icon: Xcode runs actool
-    # over the catalog, and the Linux/xtool path ships the car actool compiled
-    # on macOS — the .github/workflows/assets-car.yml workflow commits it into
-    # the tree after any catalog edit.  scripts/compile-car-coreui.py is the
-    # between-runs fallback (no macOS needed); its flat rendition cannot
-    # express the glass iconstack, so keep the committed car fresh.
+    # below.  Xcode runs actool over the catalog itself.  The
+    # .github/workflows/assets-car.yml workflow also commits a car compiled by
+    # actool on macOS into the tree after any catalog edit, so xbuild can ship
+    # the same icon.
     # scripts/generate-appicons.py built the old idiom/size/scale appiconset from
     # the two 1024 masters and is kept for that route, which the icon stack has
     # replaced.
@@ -148,11 +146,9 @@ settings:
     # Payload before it zips.
     ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR: none
   configs:
-    # The one deliberate divergence from the xtool bundle, for size: xtool links
-    # the symbol table in (6.0 MB strtab + 1.3 MB nlist — 47% of a 15.7 MB
-    # binary, and 1.1 MB more in the embedded EMProxy), and it cannot strip
-    # afterwards because it signs the product it just built.  An Xcode build
-    # signs nothing here at all (CODE_SIGNING_ALLOWED = NO above, and
+    # Strip symbol tables in Release for size (6.0 MB strtab + 1.3 MB nlist —
+    # 47% of a 15.7 MB binary, and 1.1 MB more in the embedded EMProxy).  The
+    # IPA build is unsigned (CODE_SIGNING_ALLOWED = NO above, and
     # scripts/build-ipa.sh passes the same on the command line), so Release can
     # strip at the copy phase and the IPA gets ~8.5 MB smaller for free.  Debug
     # keeps its symbols.
@@ -167,8 +163,7 @@ targets:
       - path: Nugget
       # The String Catalogs are the source of truth for every user-facing string.
       # Xcode compiles them to <lang>.lproj/Localizable.strings and
-      # <lang>.lproj/InfoPlist.strings at build time; the xtool path gets the
-      # same files from scripts/compile-localizations.py (see xtool.yml).
+      # <lang>.lproj/InfoPlist.strings at build time.
       - path: layout/Applications/GoldenNuggetMobile.app/Localizable.xcstrings
         buildPhase: resources
       - path: layout/Applications/GoldenNuggetMobile.app/InfoPlist.xcstrings
@@ -192,10 +187,10 @@ targets:
       - path: layout/Applications/GoldenNuggetMobile.app/Assets.xcassets/AppIcon.icon
         buildPhase: resources
         createIntermediateGroups: false
-      # The in-app logo `NativeLogo` draws (home header, first run, About).  The
-      # Xcode build has to ship the same loose `Logo@1x/@2x` files xtool.yml
-      # copies, or `NativeLogo` finds no bundle image and falls back to its
-      # placeholder box on every screen that shows it.
+      # The in-app logo `NativeLogo` draws (home header, first run, About).
+      # It has to ship the loose `Logo@1x/@2x` files, or `NativeLogo` finds no
+      # bundle image and falls back to its placeholder box on every screen that
+      # shows it.
       - path: layout/Applications/GoldenNuggetMobile.app/Logo@2x.png
         buildPhase: resources
       - path: layout/Applications/GoldenNuggetMobile.app/Logo@1x.png
@@ -203,9 +198,7 @@ targets:
       # NO loose AppIcon*.png here, on purpose.  actool can emit them itself
       # (`standalone-icon-behavior`, set to `none` below) and a loose light-only
       # PNG in the bundle root wins over the catalog's rendition — which would
-      # throw away the dark half of the icon this catalog exists to carry.  The
-      # PNGs stay in layout/ because xtool.yml's iconPath points at them; that
-      # build does not read this file.
+      # throw away the dark half of the icon this catalog exists to carry.
     dependencies:
       - package: Minimuxer
         product: Minimuxer
@@ -220,7 +213,7 @@ targets:
       - sdk: libsqlite3.tbd
       # ApplyKeepAlive uses CoreLocation for the background keepalive. It is a
       # system framework: link, do not embed. Mirror it in Package.swift's
-      # linkerSettings so the xtool path agrees.
+      # linkerSettings.
       - sdk: CoreLocation.framework
       # FilePickerSigningFix calls the SecTask entitlement entry points in
       # Security.framework. They have no public iOS headers, but the framework

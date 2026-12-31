@@ -63,8 +63,9 @@ Managed Preferences, using valid plists; other replaced files are listed for
 manual recovery, as in desktop's `reset_plan`. Removing a template from the
 library does not claim to restore the device's original files.
 
-The preset manager imports/exports `.gnpreset` with manifest limits, exact asset
-membership, safe archive paths, SHA-256 checks and isolated import directories.
+The preset manager imports and exports only v3 presets: raw `.yaml` and the
+merged `.gnmpreset` document. Legacy v1/v2 presets and portable `.gnpreset`
+archives are no longer supported.
 Template assets activate only on explicit preset load. Saves, partial exports
 and successful-apply rollback snapshots preserve template state.
 
@@ -75,8 +76,7 @@ It does not add a Qt runtime. Legacy wallpaper `.batter` packages with container
 editing/options use the separate Templates page merged from mobile main. The
 Community Catalog loader accepts community-only format-3 packages and directs
 other packages to that editor rather than ignoring their options. The existing Icon Themes preset payload
-and classic status-bar preset-byte limitations remain reported on import. Asset
-transport in a portable preset does not imply those editors are implemented.
+and classic status-bar preset-byte limitations remain reported on import.
 
 Encrypted backup handling and desktop-only device management retain the mobile
 limitations described in the existing port documents. Real restore, pairing and
@@ -102,7 +102,7 @@ The community/preset harness compiles production Swift and the actual vendored
 ZIPFoundation on macOS with isolated persistence. It covers Python/Swift GN1
 interoperability, decompression limits, catalog rejection, compatibility,
 reversibility, daemon exports, template controls/sources, traversal/symlink
-rejection, malformed inputs, ownership, write precedence, portable roundtrips,
+rejection, malformed inputs, ownership, write precedence, merged preset roundtrips,
 checksums, activation and device-scoped reset history. `--live-index PATH` also
 checks a downloaded catalog without making the offline test depend on network.
 

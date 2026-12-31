@@ -5,12 +5,8 @@ import Foundation
 /// This is the media path every apply uses. It works through `PHPhotoLibrary`
 /// with the user's permission, so it needs no tunnel, no pairing file and no
 /// AFC service: the photos the library shows are the photos it backs up. The
-/// local copies live beside the AFC store in `AppPaths.mediaStore`, under
-/// `Photos/`, and are restored by creating new assets in the library.
-///
-/// AFC stays for one thing it can do and Photos cannot: **deleting** originals
-/// after a verified copy (`AfcMediaBackup.pull(deletingOriginals:)`). That is a
-/// manual, optional operation on the Media page, never part of an apply.
+/// local copies live in `AppPaths.mediaStore`, under `Photos/`, and are
+/// restored by creating new assets in the library.
 ///
 /// The Photos backend is injected (`Service`) so the store logic can be run in
 /// the simulator regression harness, where `Photos` is not available. The
@@ -69,6 +65,9 @@ enum PhotoMediaBackup {
         /// Stream one asset's original bytes into `destination`. Returns the
         /// number of bytes actually written.
         func write(_ asset: Descriptor, to destination: URL) async throws -> Int64
+        /// Delete every asset in the photo library. Used only after a verified
+        /// backup, before restoring the stored copies.
+        func deleteAll() async throws -> Int
         func restore(_ assets: [RestoreAsset], onProgress: @Sendable (String) -> Void) async throws
     }
 
@@ -110,14 +109,56 @@ enum PhotoMediaBackup {
         return (manifest.entries.count, manifest.entries.reduce(0) { $0 + $1.size })
     }
 
-    /// Files that a restore would create in the library: every Photos copy,
-    /// plus the AFC originals that were deliberately removed from the device.
-    /// A non-destructive AFC pull is not counted — those photos are still in
-    /// the library and restoring them would duplicate them.
+    /// Files that a restore would create in the library.
     static var restorableCount: Int {
-        let native = (try? read().entries.count) ?? 0
-        let removed = (try? AfcMediaBackup.read().entries.filter(\.deleted).count) ?? 0
-        return native + removed
+        (try? read().entries.count) ?? 0
+    }
+
+    // MARK: - Store access
+
+    // A backup, a restore and the Media page's Empty action all touch this
+    // store. Reserve the whole transfer so they cannot race each other.
+    private static let transferLock = NSLock()
+    private static var transferActive = false
+
+    static func beginStoreTransfer() throws {
+        transferLock.lock()
+        defer { transferLock.unlock() }
+        guard !transferActive else {
+            throw GoldenNuggetError("A media transfer is still running. Wait for it to finish before changing the media store.")
+        }
+        transferActive = true
+    }
+
+    static func endStoreTransfer() {
+        transferLock.lock()
+        transferActive = false
+        transferLock.unlock()
+    }
+
+    /// Whether a transfer owns the store right now.
+    static var isTransferActive: Bool {
+        transferLock.lock()
+        defer { transferLock.unlock() }
+        return transferActive
+    }
+
+    /// Free space on the volume the app container lives on.
+    static func containerFreeBytes() -> Int64 {
+        let values = try? AppPaths.mediaStore.resourceValues(
+            forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+    }
+
+    /// Empty the store once the copies are back in the photo library.
+    static func clear() throws {
+        try beginStoreTransfer()
+        defer { endStoreTransfer() }
+        let fm = FileManager.default
+        if fm.fileExists(atPath: AppPaths.mediaStore.path) {
+            try fm.removeItem(at: AppPaths.mediaStore)
+        }
+        invalidateCache()
     }
 
     // MARK: - Backup
@@ -125,9 +166,15 @@ enum PhotoMediaBackup {
     /// Add every new or changed library asset to the store. Existing copies
     /// whose identity and modification date are unchanged are not re-exported.
     static func backup(onProgress: @Sendable (String) -> Void) async throws -> Manifest {
-        try AfcMediaBackup.beginStoreTransfer()
-        defer { AfcMediaBackup.endStoreTransfer() }
+        try beginStoreTransfer()
+        defer { endStoreTransfer() }
         let service = try resolvedService()
+        return try await backup(with: service, onProgress: onProgress)
+    }
+
+    /// The backup body, for callers that already hold the store transfer.
+    private static func backup(with service: any Service,
+                               onProgress: @Sendable (String) -> Void) async throws -> Manifest {
         try await service.authorizeForBackup()
         try FileManager.default.createDirectory(
             at: AppPaths.mediaStore, withIntermediateDirectories: true)
@@ -164,7 +211,7 @@ enum PhotoMediaBackup {
             // another export when it is nearly full. A zero reading means the
             // volume query was unavailable, not that the disk is full, so it is
             // treated as unknown rather than aborting the backup.
-            let free = AfcMediaBackup.containerFreeBytes()
+            let free = containerFreeBytes()
             if free > 0, free < 256 * 1024 * 1024 {
                 throw GoldenNuggetError("Photos: less than 256 MB free in the app container — backup stopped.")
             }
@@ -241,13 +288,23 @@ enum PhotoMediaBackup {
     // MARK: - Restore
 
     /// Put the stored copies back into the photo library through the native
-    /// permission. AFC is not involved: no gateway, no pairing file, no device
-    /// paths. Local copies stay until the Media page empties the store.
-    static func restore(onProgress: @Sendable (String) -> Void) async throws {
-        try AfcMediaBackup.beginStoreTransfer()
-        defer { AfcMediaBackup.endStoreTransfer() }
+    /// permission. Local copies stay until the Media page empties the store.
+    ///
+    /// With `deletingExisting`, the library is backed up and checked first,
+    /// then every asset on the device is deleted, and only then the stored
+    /// copies are restored. Nothing is deleted when the backup is incomplete.
+    static func restore(deletingExisting: Bool = false,
+                        onProgress: @Sendable (String) -> Void) async throws {
+        try beginStoreTransfer()
+        defer { endStoreTransfer() }
         let service = try resolvedService()
-        try await service.authorizeForRestore()
+
+        if deletingExisting {
+            onProgress("Photos: backing up before deleting originals…")
+            _ = try await backup(with: service, onProgress: onProgress)
+        } else {
+            try await service.authorizeForRestore()
+        }
 
         var items: [RestoreAsset] = []
         for row in try read().entries {
@@ -255,16 +312,20 @@ enum PhotoMediaBackup {
             try verifyLocalCopy(url, size: row.size, label: row.filename)
             items.append(RestoreAsset(url: url, filename: row.filename, isVideo: row.isVideo))
         }
-        // Only AFC originals that were deliberately deleted need putting back.
-        for row in try AfcMediaBackup.read().entries where row.deleted {
-            let url = try AfcMediaBackup.storedFile(for: row.storedAs)
-            try verifyLocalCopy(url, size: row.size, label: row.source)
-            let filename = (row.source as NSString).lastPathComponent
-            items.append(RestoreAsset(url: url, filename: filename,
-                                      isVideo: Self.looksLikeVideo(filename)))
-        }
         guard !items.isEmpty else {
             throw GoldenNuggetError("The media store is empty — the Media page's backup fills it.")
+        }
+
+        if deletingExisting {
+            let stored = Set((try read()).entries.map(\.identifier))
+            let library = try await service.assets()
+            let missing = library.filter { !stored.contains($0.identifier) }
+            guard missing.isEmpty else {
+                throw GoldenNuggetError("Photos: \(missing.count) library item(s) are not backed up — nothing was deleted.")
+            }
+            onProgress("Photos: backup verified — deleting all photos and videos from the library")
+            let removed = try await service.deleteAll()
+            onProgress("Photos: deleted \(removed) library item(s); starting restore")
         }
 
         onProgress("Photos: restoring \(items.count) file(s) to the photo library")
@@ -296,13 +357,6 @@ enum PhotoMediaBackup {
     private static func safe(_ value: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
         return String(value.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
-    }
-
-    /// AFC rows carry a path, not a media type. The extension is enough to tell
-    /// Photos which resource kind to create for a deleted original.
-    private static func looksLikeVideo(_ filename: String) -> Bool {
-        ["mov", "mp4", "m4v", "avi", "mkv"].contains(
-            (filename as NSString).pathExtension.lowercased())
     }
 
     /// Keep recovery paths inside `Photos/`, with no traversal and no links.

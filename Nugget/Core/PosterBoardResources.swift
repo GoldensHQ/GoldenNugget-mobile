@@ -5,7 +5,7 @@
 // ``get_bundle_files("files/posterboard/…")``.
 //
 // Embedded rather than shipped as bundle resources on purpose: this project is
-// built by both Xcode (from project.pbxproj) and xtool (from xtool.yml), and a
+// built by both Xcode (from project.pbxproj) and xbuild (from xbuild.yml), and a
 // resource added to only one of them would produce two bundles that quietly
 // disagree.  A generated Swift file cannot be half-installed.
 //

@@ -21,7 +21,7 @@ Do not leave uncommitted changes inside a submodule.
 All code files have detailed descriptions in it\
 Never do anything with code unless user follow requirements.
 Always explore project first
-Use xbuild. Xtool is no longer used for building
+Use xbuild for building.
 
 ## How it works
 

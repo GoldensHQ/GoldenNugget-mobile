@@ -180,6 +180,7 @@ final class FakePhotosService: PhotoMediaBackup.Service, @unchecked Sendable {
     var library: [Asset] = []
     var exportCounts: [String: Int] = [:]
     var restored: [String: Data] = [:]
+    var deletedCount = 0
     var denied = false
 
     func authorizeForBackup() async throws {
@@ -206,6 +207,14 @@ final class FakePhotosService: PhotoMediaBackup.Service, @unchecked Sendable {
         exportCounts[asset.identifier, default: 0] += 1
         try match.data.write(to: destination)
         return Int64(match.data.count)
+    }
+
+    func deleteAll() async throws -> Int {
+        if denied { throw GoldenNuggetError("Photos: access is off") }
+        let count = library.count
+        library = []
+        deletedCount += count
+        return count
     }
 
     func restore(_ items: [PhotoMediaBackup.RestoreAsset],

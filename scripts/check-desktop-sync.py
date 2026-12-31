@@ -3,7 +3,7 @@
 
 All persistent writes are redirected to a temporary Documents directory.
 Fixtures cover desktop wire formats, controls, write precedence, archive/path
-rejection, portable assets, and the device-scoped community reset record.
+rejection, template assets, and the device-scoped community reset record.
 """
 import base64
 import argparse
@@ -18,8 +18,8 @@ import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ["TweakModel", "TweakCatalog", "TweakCatalogDaemons", "TweakDomainMap", "TweakCompiler",
-           "GoldenNuggetPreset", "GoldenNuggetPresets", "GoldenNuggetAutosave", "PresetShareCode",
-           "CommunityCatalog", "CommunityTemplates", "PortablePreset", "MergedPresetExport",
+           "GoldenNuggetPreset", "YAMLPresetParser", "GoldenNuggetPresets", "GoldenNuggetAutosave", "PresetShareCode",
+           "CommunityCatalog", "CommunityTemplates", "MergedPresetExport",
            "SettingsVersionStamp", "CommunityApplyRecord", "TweakReset", "StatusBarModel",
            "StatusBarArchive", "StatusBarSelection"]
 SUPPORT = r'''
@@ -135,7 +135,7 @@ extension URL {
         let daemonCode = try PresetShareCode.encode(exported, name: "Daemons")
         let daemonDecoded = try PresetShareCode.decode(daemonCode)["tweaks"] as! [String: [String: Any]]
         check(daemonDecoded["Daemons"]?["enabled"] as? Bool == true, "daemon GN1 roundtrip retains unified entry")
-        let disabled = try GoldenNuggetPreset.parse(JSONSerialization.data(withJSONObject: ["tweaks": ["Daemons": ["enabled": false, "value": [:]]]]))
+        let disabled = try GoldenNuggetPreset.parse(JSONSerialization.data(withJSONObject: ["metadata": ["version": 3], "tweaks": ["Daemons": ["enabled": false, "value": [:]]]]))
         _ = GoldenNuggetPresetImport.apply(disabled, to: &selection, deviceVersion: "27.0", isIPhone: true, deviceModel: "iPhone17,1")
         check(!selection.isOn(daemon), "loading disabled daemon entry clears the previous selection")
         func daemonPlist(_ state: TweakSelection) throws -> [String: Any]? {
@@ -146,7 +146,7 @@ extension URL {
         var importedDaemons = TweakSelection()
         try importedDaemonsFromDocument(daemonDecoded, into: &importedDaemons)
         func importedDaemonsFromDocument(_ doc: [String: [String: Any]], into state: inout TweakSelection) throws {
-            let preset = try GoldenNuggetPreset.parse(JSONSerialization.data(withJSONObject: ["tweaks": doc]))
+            let preset = try GoldenNuggetPreset.parse(JSONSerialization.data(withJSONObject: ["metadata": ["version": 3], "tweaks": doc]))
             _ = GoldenNuggetPresetImport.apply(preset, to: &state, deviceVersion: "26.5", isIPhone: true)
         }
         let importedValues = try daemonPlist(importedDaemons)!
@@ -236,19 +236,10 @@ extension URL {
         store.reload()
         check(store.templates.first?.active == false, "package activation persists")
         store.setActive(true, template: "test-package")
-        let bundleURL = root.appendingPathComponent("roundtrip.gnpreset")
-        let preset: [String: Any] = ["metadata": ["version": 2], "tweaks": ["Templates": store.presetEntry]]
-        try PortablePreset.export(preset, to: bundleURL)
-        let imported = try PortablePreset.decode(bundleURL)
-        let templateEntry = (imported.document["tweaks"] as! [String: [String: Any]])["Templates"]!
-        let paths = templateEntry["templates"] as! [String]
-        check(paths.count == 1 && paths[0].hasPrefix(imported.owned.path), "portable assets get isolated owned paths")
-        check(CommunityCatalog.hash(try Data(contentsOf: URL(fileURLWithPath: paths[0]))) == CommunityCatalog.hash(try bytes("valid.batter")), "portable asset bytes preserved")
-        let parsed = try GoldenNuggetPreset.parse(JSONSerialization.data(withJSONObject: imported.document))
+        let preset: [String: Any] = ["metadata": ["version": 3], "tweaks": ["Templates": store.presetEntry]]
+        let parsed = try GoldenNuggetPreset.parse(JSONSerialization.data(withJSONObject: preset))
         try store.loadPreset(parsed)
         check(store.templates.filter(\.active).count == 1, "explicit preset load activates its templates only")
-        rejects("portable checksum mismatch rejected") { _ = try PortablePreset.decode(root.appendingPathComponent("tampered.gnpreset")) }
-        rejects("portable undeclared asset rejected") { _ = try PortablePreset.decode(root.appendingPathComponent("unlisted.gnpreset")) }
 
         // Desktop main 413ee44: write-only merged export + writer stamp.
         SettingsVersionStamp.writerVersionOverride = "9.7.10"
@@ -277,8 +268,10 @@ extension URL {
         let mergedURL = root.appendingPathComponent("Merged.gnmpreset")
         try MergedPresetExport.write(try JSONSerialization.data(withJSONObject: mergedSample), to: mergedURL)
         check(try String(contentsOf: mergedURL, encoding: .utf8) == mergedDocument, "merged export writes deterministically")
-        let (mergedImported, _) = PortablePreset.importFile(mergedURL)
-        check(!mergedImported, "merged export stays write-only")
+        let mergedImported = MergedPresetExport.parse(try Data(contentsOf: mergedURL))
+        check((mergedImported?["metadata"] as? [String: Any])?["version"] as? Int == 3 &&
+              ((mergedImported?["tweaks"] as? [String: Any])?["RTL"] as? [String: Any])?["enabled"] as? Bool == true,
+              "merged export imports its v3 YAML block")
         UserDefaults.standard.removeObject(forKey: SettingsVersionStamp.writerVersionKey)
         SettingsVersionStamp.apply()
         check(UserDefaults.standard.string(forKey: SettingsVersionStamp.writerVersionKey) == "9.7.10",
@@ -366,16 +359,6 @@ def fixtures(folder):
         "templates": [{**template, "untested": False}, {**template, "id": "null-flag", "untested": None},
                       {**template, "id": "numeric-flag", "untested": 0}]}))
     (folder / "index.json").write_text(json.dumps({"format": 1, "presets": [row, row, {"id": "../bad"}], "templates": [template]}))
-    manifest = {"format": "GoldenNugget portable preset", "version": 1,
-                "preset": {"tweaks": {"Templates": {"templates": ["bundle://assets/template.batter"]}}},
-                "assets": {"assets/template.batter": {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}}}
-    for name, tamper in [("tampered.gnpreset", True), ("unlisted.gnpreset", False)]:
-        with zipfile.ZipFile(folder / name, "w") as archive_file:
-            archive_file.writestr("manifest.json", json.dumps(manifest))
-            archive_file.writestr("assets/template.batter", b"bad" if tamper else data)
-            if not tamper:
-                archive_file.writestr("unlisted", b"x")
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

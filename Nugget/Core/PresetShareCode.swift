@@ -38,7 +38,7 @@ enum PresetShareCode {
             guard let value = entry as? [String: Any] else { throw CommunityError("Invalid tweak data.") }
             tweaks[id] = value
         }
-        var metadata: [String: Any] = ["tags": ["shared"], "version": 2]
+        var metadata: [String: Any] = ["tags": ["shared"], "version": GoldenNuggetAutosave.presetVersion]
         for (source, key) in [("n", "name"), ("d", "description"), ("ios", "ios_version")] {
             if let value = payload[source] as? String { metadata[key] = String(value.prefix(200)) }
         }

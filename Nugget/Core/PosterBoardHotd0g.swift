@@ -89,7 +89,7 @@ enum PosterBoardHotd0g {
                 PosterBoard.convertLegacyPack(template.title, at: stage, log: log)
             }
         }
-        guard !sources.isEmpty else { throw GoldenNuggetError("No PosterBoard packs or templates to inject.") }
+        guard !sources.isEmpty else { throw GoldenNuggetError("No PosterBoard packs or templates to inject.", reportable: false) }
 
         var container = cachedContainer
         if container.isEmpty {
@@ -145,7 +145,7 @@ enum PosterBoardHotd0g {
                                                 log: log)
                 guard !descriptors.isEmpty else {
                     throw GoldenNuggetError("No wallpaper descriptors were found in \(source.name). "
-                        + "Use Protective backup for templates that deliver container files.")
+                        + "Use Protective backup for templates that deliver container files.", reportable: false)
                 }
                 log("  \(descriptors.count) descriptor(s)")
 
@@ -199,7 +199,7 @@ enum PosterBoardHotd0g {
         guard injected > 0 else {
             throw GoldenNuggetError("No PosterBoard descriptor was injected. Check that Hotd0g can "
                 + "reach PosterBoard's data container; if it could, the cached container was stale "
-                + "and has been cleared for the next attempt.")
+                + "and has been cleared for the next attempt.", reportable: false)
         }
 
         progress(100)

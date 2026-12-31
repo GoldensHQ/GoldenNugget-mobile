@@ -33,7 +33,7 @@ enum AppPaths {
     static let pairingFile = URL.documents.appendingPathComponent("pairingfile.mobiledevicepairing")
 
     /// `<Documents>/<udid>/` — the full protective backup pulled from the device.
-    /// The AFC media store, inside the container.
+    /// The Photos media store, inside the container.
     ///
     /// Its own store and its own manifest rather than the backup's
     /// `MediaDomain` rows: a protective prune keeps only the payloads it pulled

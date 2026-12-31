@@ -35,7 +35,6 @@ struct PresetManagerView: View {
     /// The last load's report, kept visible until the next action.
     @State private var loadReport: TweakImportReport?
     @State private var confirmLoad: GoldenNuggetPresets.PresetInfo?
-    @State private var confirmRollback = false
     @State private var pendingDelete: GoldenNuggetPresets.PresetInfo?
     @State private var share: ShareItem?
     @State private var partialExport: PartialExportTarget?
@@ -62,7 +61,9 @@ struct PresetManagerView: View {
             await deviceMonitor.refresh()
             refresh()
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json, .data, .zip]) { result in
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [
+            UTType(filenameExtension: "gnmpreset") ?? .data, .yaml, .data,
+        ]) { result in
             switch result {
             case .success(let url): importPreset(from: url)
             case .failure(let error): setMessage(error.localizedDescription, .error)
@@ -77,12 +78,6 @@ struct PresetManagerView: View {
             }
         } message: { info in
             Text(loadConfirmMessage(info))
-        }
-        .alert("Rollback Last Apply", isPresented: $confirmRollback) {
-            Button("Cancel", role: .cancel) {}
-            Button("Roll back") { performRollback() }
-        } message: {
-            Text("Load the snapshot taken before the last successful apply? This will replace your current configuration.")
         }
         .alert("Delete Preset", isPresented: isPresented($pendingDelete),
                presenting: pendingDelete) { info in
@@ -175,18 +170,12 @@ struct PresetManagerView: View {
                 .disabled(selected == nil)
             Button("Partial Export…") { requestPartialExport() }
                 .disabled(selected == nil)
-            Button("Rollback Last Apply") { requestRollback() }
-                .disabled(!GoldenNuggetPresets.hasRollback)
             Button(role: .destructive) {
                 pendingDelete = selected
             } label: {
                 Text("Delete")
             }
             .disabled(selected == nil)
-        } footer: {
-            Text(GoldenNuggetPresets.hasRollback
-                 ? "Rollback restores the snapshot taken before the last successful apply."
-                 : "Rollback is available once an apply has succeeded.")
         }
     }
 
@@ -314,24 +303,6 @@ struct PresetManagerView: View {
         apply(preset, label: "Preset \"\(info.name)\" loaded.")
     }
 
-    /// `rollback_preset_flow` (`preset_menu.py:188`): the `__Rollback` snapshot
-    /// loaded through the ordinary path.
-    private func requestRollback() {
-        guard GoldenNuggetPresets.hasRollback else {
-            setMessage("There is no previous successful apply to roll back yet.", .warning)
-            return
-        }
-        confirmRollback = true
-    }
-
-    private func performRollback() {
-        guard let preset = GoldenNuggetPresets.loadRollback() else {
-            setMessage("There is no previous successful apply to roll back yet.", .warning)
-            return
-        }
-        apply(preset, label: "Rolled back to the previous applied state.")
-    }
-
     /// `PresetManager.load_preset`'s observable effect, ported: apply the parsed
     /// preset to the live selection, keep it as the autosave, and log the report.
     private func apply(_ preset: GoldenNuggetPreset, label: String) {
@@ -381,13 +352,6 @@ struct PresetManagerView: View {
                 try MergedPresetExport.write(data, to: url)
             case .yaml:
                 try MergedPresetExport.writeV3(data, to: url)
-            case .json:
-                try data.write(to: url, options: .atomic)
-            case .portable:
-                guard let document = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    throw CommunityError("Invalid preset.")
-                }
-                try PortablePreset.export(document, to: url)
             }
             share = ShareItem(url: url)
         } catch {
@@ -423,7 +387,7 @@ struct PresetManagerView: View {
     private func importPreset(from url: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let (ok, result) = PortablePreset.importFile(url)
+        let (ok, result) = GoldenNuggetPresets.importPreset(from: url, newName: nil)
         if ok {
             refresh()
             selectedName = result
@@ -480,14 +444,11 @@ private struct ExportTarget: Identifiable {
     var id: String { name + "_" + (include?.sorted().joined(separator: ",") ?? "all") }
 }
 
-/// The three export choices from desktop `preset_menu.py:64-86`. Merged is
-/// first and is the default suggested file name there; raw v3 has no choice
-/// because this build only writes the compatibility document.
+/// Supported export choices: the merged `.gnmpreset` document and raw v3 YAML.
+/// Legacy v1/v2 presets and the portable `.gnpreset` archive are not offered.
 private enum PresetExportFormat: String, CaseIterable, Identifiable {
     case merged = "Merged Export (recommended) (*.gnmpreset)"
     case yaml = "YAML Preset v3 (*.yaml)"
-    case json = "JSON Files (*.json)"
-    case portable = "Portable Preset with Templates and Icons (*.gnpreset)"
 
     var id: String { rawValue }
     var title: String { rawValue }
@@ -496,8 +457,6 @@ private enum PresetExportFormat: String, CaseIterable, Identifiable {
         switch self {
         case .merged: return "gnmpreset"
         case .yaml: return "yaml"
-        case .json: return "json"
-        case .portable: return "gnpreset"
         }
     }
 }
@@ -529,7 +488,7 @@ private struct ExportFormatSheet: View {
                 } header: {
                     Text("Export Format")
                 } footer: {
-                    Text("Import still accepts only JSON and portable .gnpreset files.")
+                    Text("Import accepts only v3 YAML (*.yaml) and merged (*.gnmpreset) files.")
                 }
             }
             .navigationTitle(target.name)

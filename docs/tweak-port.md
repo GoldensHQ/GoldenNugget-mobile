@@ -76,7 +76,7 @@ they can be checked one by one):
 | the **compile stage** of `device_manager._apply_tweak_pass` | `TweakCompiler.compile` | keys for the same `FileLocation` are **merged**; `AdvancedPlistTweak` replaces the whole dict; `.GlobalPreferences.plist` is written twice, ManagedPreferences and HomeDomain |
 | `src/gui/ios/compat.py:is_tweak_compatible` | `TweakSpec.isCompatible` | `min_version`/`max_version` + `iphone_only`/`ipad_only` |
 | `Tweak.set_value(..., toggle_enabled: True)` | `TweakSelection.setValue` | setting a value enables the tweak |
-| `src/controllers/preset_manager.py` (preset v2 JSON) | `GoldenNuggetPreset` / `GoldenNuggetPresetImport` | see §4.2 |
+| `src/controllers/preset_manager.py` (preset v3 YAML / merged `.gnmpreset`) | `GoldenNuggetPreset` / `GoldenNuggetPresetImport` | see §4.2 |
 | `tweak_loader._build_spec` | the generator folds `factory()`'s dict into `multiValues` | `WatchOSCompatibility`'s multi-key write |
 
 ### 1.2 Not ported (three features today)
@@ -454,26 +454,19 @@ confirms, the run reports through the same progress block (elapsed time, percent
 **Stop run**, success alert and crash-report sheet as Apply, and it claims the same
 background keepalive; the two buttons are disabled against each other while either runs.
 
-### 4.2 Importing `autosave.json`
+### 4.2 Importing a preset
 
-GoldenNugget writes its current state to an **AutoSave preset** on every change
-(`Presets/AutoSave.json`, `cli/common.py:autosave_preset`), which is what "autosave.json"
-means here; any **exported preset** (`exported: true`; a partial export also carries
-`metadata.partial` + `metadata.included`) is equally valid input. The format is preset v2
-JSON:
+GoldenNugget stores presets as v3 YAML; the app accepts only v3 YAML (`*.yaml`)
+and the merged `*.gnmpreset` export. Legacy v1/v2 JSON presets and portable
+`.gnpreset` archives are rejected. A v3 document has the same `tweaks` and
+`metadata` shape:
 
-```json
-{
-  "tweaks": {
-    "SBBuildNumber":  { "type": "BasicPlistTweak",    "enabled": true,  "value": true },
-    "LockScreenFootnote": { "type": "BasicPlistTweak", "enabled": true, "value": "hello" },
-    "WatchOSCompatibility": { "type": "AdvancedPlistTweak", "enabled": true, "value": { ... } }
-  },
-  "metadata": { "version": 2, "description": "...", "ios_version": "27.0", "tags": ["auto"] }
-}
+```yaml
+metadata: { "version": 3, "description": "...", "ios_version": "27.0", "tags": ["auto"] }
+tweaks: { "SBBuildNumber": { "type": "BasicPlistTweak", "enabled": true, "value": true }, ... }
 ```
 
-Tap **Import autosave.json** and pick the file. The result is reported in four categories,
+Tap **Import autosave or preset** and pick the file. The result is reported in four categories,
 each also written to the run log:
 
 - `applied` — the name matched a supported tweak, restored from `enabled` + `value` (**enabled

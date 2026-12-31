@@ -16,7 +16,7 @@ import Minimuxer
 /// any thread. The settings page binds through `Binding(get:set:)` over these same
 /// accessors, so the page and the run still have exactly one source of truth.
 enum DevSettings {
-    /// Namespaced with a `Dev.` prefix, the way `AfcMedia.deleteOriginals` is, so
+    /// Namespaced with a `Dev.` prefix, so
     /// the reset action can name the whole group without touching anyone else's key.
     ///
     /// Internal, not private: the settings page declares its `@AppStorage` bindings
@@ -27,11 +27,10 @@ enum DevSettings {
         static let enabled = "Dev.Enabled"
         static let forcePartialRestore = "Dev.ForcePartialRestore"
         static let verboseLog = "Dev.VerboseLog"
-        static let useAfcMediaBackup = "Dev.UseAfcMediaBackup"
     }
 
     /// The `UserDefaults` keys in declaration order, for the reset action.
-    static let allKeys = [Key.forcePartialRestore, Key.verboseLog, Key.useAfcMediaBackup]
+    static let allKeys = [Key.forcePartialRestore, Key.verboseLog]
 
     private static var defaults: UserDefaults { .standard }
 
@@ -71,16 +70,6 @@ enum DevSettings {
         set { defaults.set(newValue, forKey: Key.verboseLog) }
     }
 
-    /// Add a second, AFC-based copy of the device's Media tree to an apply.
-    /// Off by default: every apply already backs up through the photo library.
-    /// The only reason to turn this on is AFC's ability to reach files Photos
-    /// does not expose; it is always non-destructive on a run. Deleting
-    /// originals stays a manual choice on the Media page.
-    static var useAfcMediaBackup: Bool {
-        get { defaults.bool(forKey: Key.useAfcMediaBackup) }
-        set { defaults.set(newValue, forKey: Key.useAfcMediaBackup) }
-    }
-
     // MARK: - What a run obeys
 
     /// The resolved settings for one run. This is the only thing the engine is
@@ -88,15 +77,13 @@ enum DevSettings {
     struct Effective: Equatable {
         var forcePartialRestore = false
         var verboseLog = true
-        var useAfcMediaBackup = false
     }
 
     static var effective: Effective {
         Effective(forcePartialRestore: enabled && forcePartialRestore,
                   // Logging is the one switch that is *restored* rather than gated:
                   // see `applyLoggingPreference`.
-                  verboseLog: enabled ? verboseLog : true,
-                  useAfcMediaBackup: enabled && useAfcMediaBackup)
+                  verboseLog: enabled ? verboseLog : true)
     }
 
     /// Push the logging switch into the vendor.

@@ -106,7 +106,12 @@ cclone() { # url dir
 
 LD64=""
 for c in "/home/awesomenull/xcode27.3/Xcode.app/Contents/toolset/bin/ld64.lld" \
-         "$HOME/.swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld"; do
+         "$HOME/.swiftpm/swift-sdks/darwin.artifactbundle/toolset/bin/ld64.lld" \
+         "$HOME/.local/bin/ld64.lld" \
+         "$HOME/.local/share/xbuild/bin/ld64.lld" \
+         "$ROOT/build/xbuild-prep/bin/ld64.lld" \
+         "/usr/local/bin/ld64.lld" \
+         "/usr/bin/ld64.lld"; do
   [[ -x "$c" ]] && { LD64="$c"; break; }
 done
 [[ -n "$LD64" ]] || die "ld64.lld not found"

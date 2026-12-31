@@ -277,7 +277,7 @@ begin with tabs). The assets (the three configconversion plists, the live-photo 
 the VideoCAML skeleton, `contents.plist`) are embedded base64 in
 `Nugget/Core/PosterBoardResources.swift` by
 `scripts/gen-pb-resources-from-goldennugget.py` — **not** shipped as bundle resources,
-because this project is built by both Xcode and xtool from one source list, and a resource
+because this project is built by Xcode and xbuild from one source list, and a resource
 added to only one manifest would leave two bundles quietly disagreeing.
 
 ## 6. Not ported: Templates

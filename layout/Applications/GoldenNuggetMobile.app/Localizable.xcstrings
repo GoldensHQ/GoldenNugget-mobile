@@ -155,28 +155,6 @@
         }
       }
     },
-    "%@ will be copied into this app's container. Free space there: %@. Once removed, the copy in the container is the only one -- and the container is deleted if the app is.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%@ will be copied into this app's container. Free space there: %@. Once removed, the copy in the container is the only one -- and the container is deleted if the app is."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将把 %@ 复制到此 App 的容器中。容器可用空间为 %@。删除原件后，容器中的副本将成为唯一副本，删除 App 也会删除其容器。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "將把 %@ 拷貝到此 App 的容器中。容器可用空間為 %@。刪除原件後，容器中的副本將成為唯一副本，刪除 App 也會刪除其容器。"
-          }
-        }
-      }
-    },
     "%@ · %@": {
       "localizations": {
         "en": {
@@ -261,28 +239,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@–%@，間隔 %@"
-          }
-        }
-      }
-    },
-    "%lld file(s), %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$lld file(s), %2$@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个文件，%@"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 個檔案，%@"
           }
         }
       }
@@ -441,28 +397,6 @@
         }
       }
     },
-    ", %lld symlink(s) skipped": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ", %lld symlink(s) skipped"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "，已跳过 %lld 个符号链接"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "，已略過 %lld 個符號連結"
-          }
-        }
-      }
-    },
     "0: Off. 1: Show after searching Help for sbdemo. 2: Always show. iPad menu bar required.": {
       "comment": "Registry display text. Keep IDs, paths and stored values in the source language.",
       "localizations": {
@@ -614,6 +548,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "`.batter` 檔案是包含 `config.json` 的 ZIP 壓縮檔，用於指定要還原到的網域及可更改的選項，例如替換影像、顏色、數字，或從三個變體中選擇要安裝的一個。匯入檔案後，在此填寫選項，再按首頁的「套用」。在此之前不會向裝置寫入任何內容。"
+          }
+        }
+      }
+    },
+    "A backup runs first. All photos and videos are deleted from the phone only after every library item is backed up, then the stored copies are restored.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A backup runs first. All photos and videos are deleted from the phone only after every library item is backed up, then the stored copies are restored."
           }
         }
       }
@@ -838,28 +782,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "AAR 處理"
-          }
-        }
-      }
-    },
-    "AFC media (optional)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AFC media (optional)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AFC 媒体（可选）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "AFC 媒體（選用）"
           }
         }
       }
@@ -5870,50 +5792,6 @@
         }
       }
     },
-    "Copies %@ from the device's Media root over AFC into this app's container. Only needed to delete originals, which the photo library cannot do.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copies %@ from the device's Media root over AFC into this app's container. Only needed to delete originals, which the photo library cannot do."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过 AFC 将 %@ 从设备的 Media 根目录复制到此 App 的容器中。仅在需要删除原件时使用，因为照片图库无法执行此操作。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "透過 AFC 將 %@ 從裝置的 Media 根目錄拷貝到此 App 的容器中。僅在需要刪除原件時使用，因為照片圖庫無法執行此操作。"
-          }
-        }
-      }
-    },
-    "Copy and remove originals": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy and remove originals"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制并删除原件"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拷貝並刪除原件"
-          }
-        }
-      }
-    },
     "Copy into LocalDevVPN: tunnel IP %@/%lld, peer %@, port %u.": {
       "localizations": {
         "en": {
@@ -5932,28 +5810,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "拷貝到 LocalDevVPN，通道 IP 為 %@/%lld，對端為 %@，連接埠為 %u。"
-          }
-        }
-      }
-    },
-    "Copy media and remove eligible originals?": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy media and remove eligible originals?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "复制媒体并删除符合条件的原件？"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拷貝媒體並刪除符合條件的原件？"
           }
         }
       }
@@ -6578,6 +6434,16 @@
         }
       }
     },
+    "Delete Photos and Restore": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Photos and Restore"
+          }
+        }
+      }
+    },
     "Delete Preset": {
       "localizations": {
         "en": {
@@ -6600,24 +6466,22 @@
         }
       }
     },
-    "Delete originals after copy": {
+    "Delete all photos and restore from backup?": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Delete originals after copy"
+            "value": "Delete all photos and restore from backup?"
           }
-        },
-        "zh-Hans": {
+        }
+      }
+    },
+    "Delete all photos before restore": {
+      "localizations": {
+        "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "复制后删除原件"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拷貝後刪除原件"
+            "value": "Delete all photos before restore"
           }
         }
       }
@@ -10662,28 +10526,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "預估所需工作空間為至少 %.1f GB，請預留這些空間用於備份和還原。"
-          }
-        }
-      }
-    },
-    "Every apply already backs up new and changed photos through the photo library. This adds a second, non-destructive copy of the device's Media tree via AFC. Only originals AFC cannot reach need it; deleting originals stays on the Media page.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Every apply already backs up new and changed photos through the photo library. This adds a second, non-destructive copy of the device's Media tree via AFC. Only originals AFC cannot reach need it; deleting originals stays on the Media page."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每次应用已通过照片图库备份新增或更改的照片。此选项会额外通过 AFC 复制设备的 Media 目录树，并保留原始内容。只有 AFC 无法访问的原件才需要使用此项，删除原件仍在媒体页面操作。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每次套用已透過照片圖庫備份新增或變更的照片。此選項會額外透過 AFC 拷貝裝置的 Media 目錄樹，並保留原始內容。只有 AFC 無法存取的原始項目才需要使用此項，刪除原始項目仍在媒體頁面操作。"
           }
         }
       }
@@ -14915,24 +14757,12 @@
         }
       }
     },
-    "Import .batter or portable preset": {
+    "Import .batter or preset file": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import .batter or portable preset"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入 .batter 或便携式预设"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "匯入 .batter 或可攜式預設"
+            "value": "Import .batter or preset file"
           }
         }
       }
@@ -15047,6 +14877,16 @@
         }
       }
     },
+    "Import accepts only v3 YAML (*.yaml) and merged (*.gnmpreset) files.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import accepts only v3 YAML (*.yaml) and merged (*.gnmpreset) files."
+          }
+        }
+      }
+    },
     "Import another": {
       "localizations": {
         "en": {
@@ -15069,24 +14909,12 @@
         }
       }
     },
-    "Import autosave.json": {
+    "Import autosave or preset": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import autosave.json"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入 autosave.json"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "匯入 autosave.json"
+            "value": "Import autosave or preset"
           }
         }
       }
@@ -15153,28 +14981,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "匯入結果"
-          }
-        }
-      }
-    },
-    "Import still accepts only JSON and portable .gnpreset files.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import still accepts only JSON and portable .gnpreset files."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入仍仅支持 JSON 和便携式 .gnpreset 文件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "匯入仍僅支援 JSON 和可攜式 .gnpreset 檔案。"
           }
         }
       }
@@ -15692,28 +15498,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "其可見效果未知。"
-          }
-        }
-      }
-    },
-    "JSON Files (*.json)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JSON Files (*.json)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JSON 文件（*.json）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "JSON 檔案（*.json）"
           }
         }
       }
@@ -16936,28 +16720,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "載入結果"
-          }
-        }
-      }
-    },
-    "Load the snapshot taken before the last successful apply? This will replace your current configuration.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Load the snapshot taken before the last successful apply? This will replace your current configuration."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "加载上次成功应用前保存的快照？这会替换当前配置。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "載入上次成功套用前儲存的快照？這會替換目前設定。"
           }
         }
       }
@@ -18644,28 +18406,6 @@
         }
       }
     },
-    "Not surveyed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not surveyed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "尚未检查"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "尚未檢查"
-          }
-        }
-      }
-    },
     "Not tested on a device": {
       "localizations": {
         "en": {
@@ -19450,50 +19190,6 @@
         }
       }
     },
-    "Optional AFC media backup": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Optional AFC media backup"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可选 AFC 媒体备份"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選用 AFC 媒體備份"
-          }
-        }
-      }
-    },
-    "Originals are removed after the verified copy is saved for recovery.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "new",
-            "value": "Originals are removed after the verified copy is saved for recovery."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "经验证的副本保存好、可用于恢复后，才会移除原件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "經驗證的副本儲存好、可用於復原後，才會移除原始項目。"
-          }
-        }
-      }
-    },
     "Other": {
       "localizations": {
         "en": {
@@ -20018,28 +19714,6 @@
         }
       }
     },
-    "Portable Preset with Templates and Icons (*.gnpreset)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Portable Preset with Templates and Icons (*.gnpreset)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "包含模板和图标的便携预设（*.gnpreset）"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "包含範本和圖像的可攜式預設（*.gnpreset）"
-          }
-        }
-      }
-    },
     "Portuguese": {
       "localizations": {
         "en": {
@@ -20441,28 +20115,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "擷取"
-          }
-        }
-      }
-    },
-    "Pull media over AFC": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pull media over AFC"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过 AFC 拉取媒体"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "透過 AFC 擷取媒體"
           }
         }
       }
@@ -24026,94 +23678,6 @@
         }
       }
     },
-    "Roll back": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Roll back"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回滚"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回復"
-          }
-        }
-      }
-    },
-    "Rollback Last Apply": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rollback Last Apply"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回滚上次应用"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回復上次套用"
-          }
-        }
-      }
-    },
-    "Rollback is available once an apply has succeeded.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rollback is available once an apply has succeeded."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "成功应用一次后即可使用回滚。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "成功套用一次後即可使用回復。"
-          }
-        }
-      }
-    },
-    "Rollback restores the snapshot taken before the last successful apply.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rollback restores the snapshot taken before the last successful apply."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回滚会恢复上一次成功应用前创建的快照。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回復會還原上一次成功套用前建立的快照。"
-          }
-        }
-      }
-    },
     "Rotation Lock": {
       "localizations": {
         "en": {
@@ -24176,6 +23740,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "執行記錄（最後 30 行）"
+          }
+        }
+      }
+    },
+    "Runs a backup first, checks every library item is backed up, deletes all photos and videos from the phone, then restores the stored copies.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs a backup first, checks every library item is backed up, deletes all photos and videos from the phone, then restores the stored copies."
           }
         }
       }
@@ -29994,28 +29568,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "抑制前景焦點效果"
-          }
-        }
-      }
-    },
-    "Survey": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Survey"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检查"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "檢查"
           }
         }
       }

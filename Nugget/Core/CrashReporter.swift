@@ -293,7 +293,7 @@ enum CrashReporter {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return """
-        GoldenNugget Mobile Crash Report
+        GoldenNugget Mobile Error Report
         App: \(version) (\(build))
         Device: \(machineIdentifier())
         OS: \(ProcessInfo.processInfo.operatingSystemVersionString)

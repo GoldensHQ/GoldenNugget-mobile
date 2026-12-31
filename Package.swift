@@ -6,8 +6,8 @@ let root = Context.packageDirectory
 let package = Package(
     name: "GoldenNuggetMobile",
     platforms: [
-        // iOS 26, matching xtool.yml's `deploymentTarget` and Info.plist's
-        // MinimumOSVersion.  It used to say .v16 while those two said 26: the
+        // iOS 26, matching xbuild.yml's `IPHONEOS_DEPLOYMENT_TARGET` and
+        // Info.plist's MinimumOSVersion.  It used to say .v16 while those said 26: the
         // app then shipped a binary whose LC_BUILD_VERSION claimed
         // minos=16.0/sdk=16.0 next to an Info.plist that refuses to install
         // below 26, and compiled against the 26.5 SDK anyway.  One number,
@@ -15,11 +15,9 @@ let package = Package(
         .iOS("26.0"),
     ],
     products: [
-        // xtool picks the single automatic (static) library product as the app.
         // The product name IS the app binary's name, and CFBundleExecutable in
         // layout/Applications/GoldenNuggetMobile.app/Info.plist has to agree with
-        // it — a mismatch here fails the xtool build at the signing step with
-        // "Can't parse BundleExecute file!".  Keep the two in step.
+        // it.  Keep the two in step.
         .library(
             name: "GoldenNuggetMobile",
             targets: ["GoldenNuggetMobile"]
@@ -57,11 +55,6 @@ let package = Package(
                 // holds copies of the app's `.lproj` directories — two of them,
                 // which SwiftPM rejects as duplicate resources.
                 "build",
-                // The `xtool dev` build output lives here too: the packaged
-                // .app carries a copy of the app's `en.lproj`, and a build
-                // output must not turn the target into a localized-resource
-                // package (`defaultLocalization` would then be mandatory).
-                "xtool",
             ],
             // One entry, not a hand-maintained list.  The list that used to live
             // here had already drifted — it was missing Nugget/Core/InFlightCall
@@ -82,14 +75,8 @@ let package = Package(
                 // and nothing outside release pays for it.  The two levers that
                 // actually move the number are elsewhere: strip the symbol
                 // table in scripts/build-ipa.sh, and recompress the IPA —
-                // xtool writes every zip entry STORED, and the zip container is
-                // not covered by the code signature, so both are safe.
-                //
-                // NOT here: -Xlinker -S.  Measured and dropped — SwiftPM does
-                // not apply a static library target's linkerSettings to the
-                // executable that links it, and xtool links the product from
-                // its own throwaway manifest (xtool/.xtool-tmp/, regenerated on
-                // every run, gitignored), so the flag never reaches the link.
+                // the zip container is not covered by the code signature, so
+                // both are safe.
                 .unsafeFlags(["-Osize"], .when(configuration: .release)),
             ],
             linkerSettings: [

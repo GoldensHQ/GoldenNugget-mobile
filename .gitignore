@@ -20,12 +20,6 @@ xcuserdata/
 .swiftpm/
 .workbuddy
 
-# scratch dir xtool regenerates on every run
-**/.xtool-tmp/
-# xtool's build output: the .app bundle, its Frameworks and the .ipa.  `*.ipa`
-# covers the ipa only, so the assembled .app showed up as untracked after every
-# build; the whole directory is generated.
-xtool/
 # Backups written by helper scripts.  Large; keep them out of the tree.
 .backups/
 

@@ -304,7 +304,7 @@ struct CommunityTemplate: Identifiable {
                 let source = URL(fileURLWithPath: path).standardizedFileURL
                 let root = CommunityCatalog.directory.standardizedFileURL.path + "/"
                 guard source.path.hasPrefix(root), !source.path.contains("/../") else {
-                    throw CommunityError("Template assets must be imported in a portable preset first.")
+                    throw CommunityError("Template assets are installed from the Templates page.")
                 }
                 let bytes = try Data(contentsOf: source)
                 let id = "preset-" + String(CommunityCatalog.hash(bytes).prefix(32))

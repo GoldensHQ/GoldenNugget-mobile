@@ -10,7 +10,7 @@ import Foundation
 /// is `GoldenNuggetAutosave`'s job (the shared `document(for:)` builder lives
 /// here so both the autosave and a user-named save emit the identical preset v2
 /// shape); this file is the folder's bookkeeping: names, metadata, import
-/// validation, and the internal `__LastApplied`/`__Rollback` snapshots.
+/// validation, and internal snapshots.
 enum GoldenNuggetPresets {
     static func attachTemplates(_ entry: [String: Any], to name: String) throws {
         let file = fileURL(for: name)
@@ -23,11 +23,6 @@ enum GoldenNuggetPresets {
     }
     /// `PRESETS_DIR_NAME` (`preset_manager.py:22`).
     static let directoryName = "Presets"
-    /// Internal snapshot names (`main_window_mixins.py:1090`): the last
-    /// *successful* apply, and the copy of it taken before the next one starts.
-    static let lastAppliedName = "__LastApplied"
-    static let rollbackName = "__Rollback"
-
     /// `…/Documents/GoldenNugget/Presets`.
     static var presetsDirectory: URL {
         directoryOverride ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -81,7 +76,7 @@ enum GoldenNuggetPresets {
     /// `list_presets_with_metadata` (`preset_manager.py:111`): the folder's
     /// presets and the metadata the manager page shows, sorted by `updated_at`
     /// descending.  Internal snapshot names are filtered out by the caller
-    /// (`isInternal`), not here — the rollback flow needs them by name.
+    /// (`isInternal`), not here.
     struct PresetInfo: Identifiable {
         let name: String
         let description: String
@@ -284,25 +279,45 @@ enum GoldenNuggetPresets {
         guard let data = try? Data(contentsOf: url) else {
             return (false, "Cannot read the file.")
         }
+        let ext = url.pathExtension.lowercased()
         let root: [String: Any]?
-        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            root = json
-        } else if let text = String(data: data, encoding: .utf8) {
-            root = YAMLPresetParser.parse(text)
-        } else {
-            root = nil
+        switch ext {
+        case "gnmpreset":
+            root = MergedPresetExport.parse(data)
+        case "yaml", "yml":
+            root = String(data: data, encoding: .utf8).flatMap(YAMLPresetParser.parse)
+        default:
+            return (false, "Unsupported preset file. Use .yaml or .gnmpreset.")
         }
         guard let document = root else {
-            return (false, "Cannot read the file as JSON or YAML.")
+            return (false, "Cannot read the preset file.")
         }
         guard isValidImport(document) else {
             return (false, "Invalid preset file. Expected a tweak dictionary and valid preset metadata.")
         }
+        guard let version = (document["metadata"] as? [String: Any])?["version"] as? NSNumber,
+              version.intValue == GoldenNuggetAutosave.presetVersion else {
+            return (false, "Unsupported preset version. Only v3 YAML and merged .gnmpreset files are supported.")
+        }
+        return store(document, newName: newName,
+                     fallbackName: url.deletingPathExtension().lastPathComponent)
+    }
 
+    /// Store an already-validated v3 document (community share codes, catalog).
+    static func store(_ document: [String: Any], name: String) -> (Bool, String) {
+        guard let version = (document["metadata"] as? [String: Any])?["version"] as? NSNumber,
+              version.intValue == GoldenNuggetAutosave.presetVersion else {
+            return (false, "Unsupported preset version. Only v3 YAML and merged .gnmpreset files are supported.")
+        }
+        return store(document, newName: name, fallbackName: name)
+    }
+
+    private static func store(_ document: [String: Any], newName: String?,
+                              fallbackName: String) -> (Bool, String) {
         var base = newName
         if base == nil || base?.isEmpty == true {
             let description = (document["metadata"] as? [String: Any])?["description"] as? String ?? ""
-            base = description.isEmpty ? url.deletingPathExtension().lastPathComponent : description
+            base = description.isEmpty ? fallbackName : description
         }
         let baseName = sanitize(base ?? "")
         var name = baseName
@@ -406,41 +421,4 @@ enum GoldenNuggetPresets {
         }
         return false
     }
-
-    // MARK: - Rollback snapshots
-
-    /// `_prepare_rollback_preset` (`main_window_mixins.py:1090`): before an
-    /// apply, copy the last applied snapshot aside so a failed sibling apply can
-    /// be rolled back to it.  Best-effort, verbatim.
-    static func prepareRollback() {
-        guard exists(lastAppliedName) else { return }
-        do {
-            let from = fileURL(for: lastAppliedName)
-            let to = fileURL(for: rollbackName)
-            try? FileManager.default.removeItem(at: to)
-            try FileManager.default.copyItem(at: from, to: to)
-        } catch {
-            // Never throw: a missing rollback snapshot must not break an apply.
-        }
-    }
-
-    /// `_save_last_applied_preset` (`main_window_mixins.py:1101`): record the
-    /// selection that just applied successfully as the internal snapshot.
-    @discardableResult
-    static func saveLastApplied(selection: TweakSelection,
-                                deviceModel: String,
-                                iosVersion: String,
-                                iconThemes: [[String: Any]]? = nil) -> Bool {
-        save(lastAppliedName, selection: selection,
-             deviceModel: deviceModel, iosVersion: iosVersion,
-             description: "Internal rollback snapshot", tags: ["internal"],
-             iconThemes: iconThemes)
-    }
-
-    /// Whether a previous successful apply is available to roll back to.
-    static var hasRollback: Bool { exists(rollbackName) }
-
-    /// The `__Rollback` snapshot, when one exists.
-    static func loadRollback() -> GoldenNuggetPreset? { load(rollbackName) }
 }
-

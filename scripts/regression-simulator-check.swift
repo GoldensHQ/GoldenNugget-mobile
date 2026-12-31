@@ -31,91 +31,6 @@ final class RegressionSuite {
         return gateway
     }
     func all() async {
-        await run("partial media stream reports bytes and keeps original") {
-            let gateway = try self.resetStore("partial-stream")
-            gateway.files = ["/DCIM/a.jpg": Data([1, 2, 3])]
-            gateway.afterStream = { throw GoldenNuggetError("Injected disconnect after write") }
-            do {
-                _ = try await AfcMediaBackup.pull(deletingOriginals: true)
-                self.check(false, "partial stream must throw")
-            } catch {
-                self.check(error.localizedDescription.contains("failed after 3 byte(s)"),
-                           "failure reports bytes already written")
-            }
-            self.check(gateway.removed.isEmpty && gateway.files["/DCIM/a.jpg"] == Data([1, 2, 3]),
-                       "failed stream retains original")
-            self.check(try AfcMediaBackup.read().entries.isEmpty, "failed stream is not journaled")
-            self.check(!FileManager.default.fileExists(atPath: AppPaths.mediaStore
-                .appendingPathComponent("DCIM/a.jpg.afcpartial").path), "partial copy is removed")
-        }
-        await run("media journal survives disconnect") {
-            let gateway = try self.resetStore("disconnect")
-            gateway.files = ["/DCIM/a.jpg": Data([1]), "/DCIM/b.jpg": Data([2])]
-            gateway.failurePath = "/DCIM/b.jpg"
-            do { _ = try await AfcMediaBackup.pull(deletingOriginals: true); self.check(false, "disconnect must throw") }
-            catch {}
-            let manifest = try AfcMediaBackup.read()
-            self.check(gateway.removed == ["/DCIM/a.jpg"], "only verified first original removed")
-            self.check(manifest.entries.map(\.source) == ["/DCIM/a.jpg"], "deleted file remains in committed journal")
-            gateway.failurePath = nil
-            try await PhotoMediaBackup.restore { _ in }
-            self.check(fakePhotos.restored["a.jpg"] == Data([1]),
-                       "interrupted pull is restorable into the photo library")
-        }
-        await run("repeated and empty pulls preserve prior copies") {
-            let gateway = try self.resetStore("repeat")
-            gateway.files = ["/DCIM/a.jpg": Data([1])]
-            _ = try await AfcMediaBackup.pull(deletingOriginals: true)
-            gateway.files = ["/DCIM/b.jpg": Data([2])]
-            _ = try await AfcMediaBackup.pull(deletingOriginals: true)
-            _ = try await AfcMediaBackup.pull(deletingOriginals: false)
-            let manifest = try AfcMediaBackup.read()
-            self.check(Set(manifest.entries.map(\.source)) == Set(["/DCIM/a.jpg", "/DCIM/b.jpg"]), "all old rows retained")
-            gateway.files = ["/DCIM/a.jpg": Data([3, 4])]
-            _ = try await AfcMediaBackup.pull(deletingOriginals: false)
-            self.check(try Data(contentsOf: AppPaths.mediaStore.appendingPathComponent("DCIM/a.jpg")) == Data([3, 4]), "existing copy replaced atomically")
-            self.check(try AfcMediaBackup.read().entries.count == 2, "same-path update does not duplicate journal rows")
-        }
-        await run("unchanged media is not streamed twice") {
-            let gateway = try self.resetStore("media-skip")
-            gateway.files = ["/DCIM/a.jpg": Data([1, 2, 3])]
-            _ = try await AfcMediaBackup.pull(deletingOriginals: false)
-            let afterFirst = gateway.streamCount
-            self.check(afterFirst == 1, "the first pull streams the file once")
-            _ = try await AfcMediaBackup.pull(deletingOriginals: false)
-            self.check(gateway.streamCount == afterFirst,
-                       "a second pull of the same size and date skips the file")
-            self.check(AfcMediaBackup.storeTotals()?.files == 1,
-                       "the skip still leaves the file counted in the store")
-            gateway.files = ["/DCIM/a.jpg": Data([1, 2, 3, 4])]
-            _ = try await AfcMediaBackup.pull(deletingOriginals: false)
-            self.check(gateway.streamCount == afterFirst + 1,
-                       "a file whose size changed is streamed again")
-            self.check(try Data(contentsOf: AppPaths.mediaStore.appendingPathComponent("DCIM/a.jpg"))
-                        == Data([1, 2, 3, 4]), "the changed file replaces the stored copy")
-        }
-        await run("deleting originals still removes an already stored file") {
-            let gateway = try self.resetStore("media-skip-delete")
-            gateway.files = ["/DCIM/a.jpg": Data([1, 2, 3])]
-            _ = try await AfcMediaBackup.pull(deletingOriginals: false)
-            self.check(gateway.removed.isEmpty,
-                       "a non-destructive pull removes nothing")
-            let manifest = try await AfcMediaBackup.pull(deletingOriginals: true)
-            self.check(gateway.removed == ["/DCIM/a.jpg"],
-                       "an already stored file's original is still removed")
-            self.check(manifest.entries.first?.deleted == true,
-                       "the skipped row is journaled as deleted")
-            self.check(AfcMediaBackup.storeTotals()?.files == 1,
-                       "the copy is still counted after its original is gone")
-        }
-        await run("changing AFC source is never deleted") {
-            let gateway = try self.resetStore("changing-source")
-            gateway.files = ["/DCIM/a.jpg": Data([1])]
-            gateway.afterStream = { gateway.files["/DCIM/a.jpg"] = Data([1, 2]) }
-            do { _ = try await AfcMediaBackup.pull(deletingOriginals: true); self.check(false, "changed source must stop deletion") }
-            catch {}
-            self.check(gateway.removed.isEmpty, "changed source stays on device")
-        }
         await run("incomplete native store fails before a library write") {
             _ = try self.resetStore("truncated-store")
             self.fakePhotos.library = [.init(identifier: "A1", filename: "a.jpg",
@@ -150,50 +65,20 @@ final class RegressionSuite {
             self.check(self.fakePhotos.restored.isEmpty, "linked copy never reaches the library")
         }
         await run("media clear cannot race a live transfer") {
-            let gateway = try self.resetStore("transfer-lock")
-            gateway.files = ["/DCIM/a.jpg": Data([1])]
+            _ = try self.resetStore("transfer-lock")
+            self.fakePhotos.library = [.init(identifier: "T1", filename: "a.jpg",
+                                             created: Date(timeIntervalSince1970: 100),
+                                             modified: Date(timeIntervalSince1970: 200),
+                                             data: Data([1]))]
+            try PhotoMediaBackup.beginStoreTransfer()
             var rejected = false
-            gateway.afterStream = {
-                do { try AfcMediaBackup.clear() }
-                catch { rejected = true }
-            }
-            _ = try await AfcMediaBackup.pull(deletingOriginals: false)
-            self.check(rejected, "Clear rejected during a live pull")
-            self.check(try AfcMediaBackup.read().entries.count == 1, "live store remains intact")
-            try AfcMediaBackup.clear()
+            do { try PhotoMediaBackup.clear() } catch { rejected = true }
+            self.check(rejected, "Clear rejected during a live transfer")
+            PhotoMediaBackup.endStoreTransfer()
+            _ = try await PhotoMediaBackup.backup { _ in }
+            self.check(try PhotoMediaBackup.read().entries.count == 1, "live store remains intact")
+            try PhotoMediaBackup.clear()
             self.check(!FileManager.default.fileExists(atPath: AppPaths.mediaStore.path), "Clear allowed after transfer ends")
-        }
-        await run("partial journal append is repaired before resuming") {
-            let gateway = try self.resetStore("partial-journal")
-            gateway.files = ["/DCIM/a.jpg": Data([1]), "/DCIM/b.jpg": Data([2])]
-            gateway.failurePath = "/DCIM/b.jpg"
-            do { _ = try await AfcMediaBackup.pull(deletingOriginals: true) } catch {}
-            let journal = try FileHandle(forWritingTo: AfcMediaBackup.journalURL)
-            try journal.seekToEnd()
-            try journal.write(contentsOf: Data("{broken-tail".utf8))
-            try journal.close()
-            self.check(try AfcMediaBackup.read().entries.count == 1, "partial tail does not hide committed rows")
-            gateway.failurePath = nil
-            _ = try await AfcMediaBackup.pull(deletingOriginals: true)
-            let recovered = try AfcMediaBackup.read()
-            self.check(Set(recovered.entries.map(\.source)) == Set(["/DCIM/a.jpg", "/DCIM/b.jpg"]), "next append repairs partial journal")
-            self.check(!FileManager.default.fileExists(atPath: AfcMediaBackup.journalURL.path), "successful pull compacts journal")
-        }
-        await run("large originals are copied, removed and restored") {
-            let gateway = try self.resetStore("large")
-            gateway.largePath = "/DCIM/video.mov"
-            // One byte past the old whole-file afcWrite limit: a streaming
-            // restore must not reintroduce that cap.
-            gateway.largeSize = 64 * 1024 * 1024 + 1
-            _ = try await AfcMediaBackup.pull(deletingOriginals: true)
-            let manifest = try AfcMediaBackup.read()
-            self.check(gateway.removed == ["/DCIM/video.mov"],
-                       "a verified large copy removes its original")
-            self.check(manifest.entries.first?.deleted == true,
-                       "large copy journaled as deleted")
-            try await PhotoMediaBackup.restore { _ in }
-            self.check(self.fakePhotos.restored["video.mov"]?.count == Int(gateway.largeSize),
-                       "the large file is restored into the photo library whole")
         }
         await run("native backup adds only new or changed assets") {
             _ = try self.resetStore("photos-incremental")
@@ -277,6 +162,41 @@ final class RegressionSuite {
             self.check(fakePhotos.restored["holiday.mov"] == Data([7, 8]),
                        "stored video is added back to the library")
         }
+        await run("restore can delete the library only after a verified backup") {
+            _ = try self.resetStore("delete-before-restore")
+            self.fakePhotos.library = [.init(identifier: "D1", filename: "a.jpg",
+                                             created: Date(timeIntervalSince1970: 100),
+                                             modified: Date(timeIntervalSince1970: 200),
+                                             data: Data([1, 2]))]
+            _ = try await PhotoMediaBackup.backup { _ in }
+            self.fakePhotos.library.append(.init(identifier: "D2", filename: "new.jpg",
+                                                 created: Date(timeIntervalSince1970: 110),
+                                                 modified: Date(timeIntervalSince1970: 210),
+                                                 data: Data([3])))
+            try await PhotoMediaBackup.restore(deletingExisting: true) { _ in }
+            self.check(self.fakePhotos.deletedCount == 2, "all library items deleted after backup")
+            self.check(self.fakePhotos.restored["a.jpg"] == Data([1, 2]) &&
+                       self.fakePhotos.restored["new.jpg"] == Data([3]),
+                       "full backup restored after deleting the library")
+        }
+        await run("delete-before-restore aborts when an item is not backed up") {
+            _ = try self.resetStore("delete-refuse")
+            self.fakePhotos.library = [.init(identifier: "L1", filename: "local.jpg",
+                                             created: Date(timeIntervalSince1970: 100),
+                                             modified: Date(timeIntervalSince1970: 200),
+                                             data: Data([1]))]
+            _ = try await PhotoMediaBackup.backup { _ in }
+            self.fakePhotos.library.append(.init(identifier: "C1", filename: "cloud.jpg",
+                                                 created: Date(timeIntervalSince1970: 110),
+                                                 modified: Date(timeIntervalSince1970: 210),
+                                                 data: Data([9]), cloudOnly: true))
+            do {
+                try await PhotoMediaBackup.restore(deletingExisting: true) { _ in }
+                self.check(false, "incomplete backup must abort")
+            } catch {}
+            self.check(self.fakePhotos.deletedCount == 0,
+                       "nothing deleted when an item is not backed up")
+        }
         await run("denied photo permission fails without changing the store") {
             _ = try self.resetStore("photos-denied")
             self.fakePhotos.denied = true
@@ -288,26 +208,6 @@ final class RegressionSuite {
             } catch {}
             self.check(self.fakePhotos.exportCounts.isEmpty, "no export without permission")
             self.check(try PhotoMediaBackup.read().entries.isEmpty, "manifest stays empty")
-        }
-        await run("journal write failure cannot delete original") {
-            let gateway = try self.resetStore("journal-error")
-            gateway.files = ["/DCIM/a.jpg": Data([1])]
-            gateway.afterStream = {
-                try FileManager.default.createDirectory(at: AfcMediaBackup.journalURL, withIntermediateDirectories: true)
-            }
-            do { _ = try await AfcMediaBackup.pull(deletingOriginals: true); self.check(false, "invalid journal must throw") }
-            catch {}
-            self.check(gateway.removed.isEmpty, "journal failure keeps originals")
-        }
-        await run("corrupt existing journal is not overwritten") {
-            let gateway = try self.resetStore("corrupt")
-            gateway.files = ["/DCIM/a.jpg": Data([1])]
-            try FileManager.default.createDirectory(at: AppPaths.mediaStore, withIntermediateDirectories: true)
-            try Data("not-json".utf8).write(to: AfcMediaBackup.manifestURL)
-            do { _ = try await AfcMediaBackup.pull(deletingOriginals: true); self.check(false, "corrupt journal must throw") }
-            catch {}
-            self.check(gateway.removed.isEmpty, "corrupt journal keeps originals")
-            self.check(try Data(contentsOf: AfcMediaBackup.manifestURL) == Data("not-json".utf8), "corrupt evidence preserved")
         }
         await run("operation gate keeps abandoned calls isolated") {
             let gate = InFlightCall.shared

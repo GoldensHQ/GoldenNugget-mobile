@@ -9,8 +9,10 @@
 #      ld64.lld from LLVM and installs it into the SDK bundle's toolset, so
 #      plain `xbuild build .` picks it up.
 #
-#   2. libplist for the iPhoneOS SDK.  libplist is built for arm64 iOS and
-#      its headers and static archive are copied into the SDK:
+#   2. libplist for the iPhoneOS SDK.  A local checkout is used when present;
+#      otherwise the upstream release tarball is downloaded and cached under
+#      build/xbuild-prep/libplist-$LIBPLIST_TAG.  libplist is built for arm64
+#      iOS and its headers and static archive are copied into the SDK:
 #        $SDK/usr/include/plist/*
 #        $SDK/usr/lib/libplist-2.0.a
 #      So `-lplist-2.0` and <plist/plist.h> resolve with only `-isysroot $SDK`.
@@ -19,14 +21,18 @@
 #   scripts/prepare-xbuild.sh                # build/install both
 #   scripts/prepare-xbuild.sh --skip-llvm    # only libplist
 #   scripts/prepare-xbuild.sh --skip-libplist
-#   scripts/prepare-xbuild.sh --force-llvm   # rebuild ld64.lld even if stamped
+#   scripts/prepare-xbuild.sh --force-llvm     # rebuild ld64.lld even if stamped
+#   scripts/prepare-xbuild.sh --force-libplist # re-download/rebuild libplist
 #   scripts/prepare-xbuild.sh --check        # verify without building
 #
 # Environment overrides:
 #   XBUILD_SDK           iPhoneOS SDK path
 #   LLVM_TAG             LLVM tag to build (default: llvmorg-23.1.8)
 #   LLVM_SRC, LLVM_BUILD source/build directories
-#   LIBPLIST_SRC         libplist source tree (default: ../libplist)
+#   LIBPLIST_SRC         libplist source tree (default: ../libplist if present,
+#                        otherwise download upstream release into build/xbuild-prep)
+#   LIBPLIST_TAG         upstream libplist release (default: 2.9.1)
+#   LIBPLIST_URL         override the release tarball URL
 #   IOS_DEPLOYMENT_TARGET (default: 26.0)
 set -euo pipefail
 
@@ -38,7 +44,19 @@ BACKUP="$ROOT/.backups/xbuild-prep"
 LLVM_TAG="${LLVM_TAG:-llvmorg-23.1.8}"
 LLVM_SRC="${LLVM_SRC:-$PREP/llvm-project}"
 LLVM_BUILD="${LLVM_BUILD:-$PREP/llvm-build}"
-LIBPLIST_SRC="${LIBPLIST_SRC:-$ROOT/../libplist}"
+LIBPLIST_TAG="${LIBPLIST_TAG:-2.9.1}"
+LIBPLIST_URL="${LIBPLIST_URL:-https://github.com/libimobiledevice/libplist/releases/download/$LIBPLIST_TAG/libplist-$LIBPLIST_TAG.tar.bz2}"
+# Prefer an explicit LIBPLIST_SRC, then the historical sibling checkout, then
+# a cached/downloaded upstream release under build/xbuild-prep.
+if [[ -n "${LIBPLIST_SRC:-}" ]]; then
+  :
+elif [[ -d "$ROOT/../libplist" ]]; then
+  LIBPLIST_SRC="$ROOT/../libplist"
+else
+  LIBPLIST_SRC="$PREP/libplist-$LIBPLIST_TAG"
+fi
+LIBPLIST_MANAGED=0
+[[ "$LIBPLIST_SRC" == "$PREP/libplist-$LIBPLIST_TAG" ]] && LIBPLIST_MANAGED=1
 DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-26.0}"
 JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 
@@ -46,13 +64,15 @@ CHECK=0
 SKIP_LLVM=0
 SKIP_LIBPLIST=0
 FORCE_LLVM=0
+FORCE_LIBPLIST=0
 for arg in "$@"; do
   case "$arg" in
-    --check)        CHECK=1 ;;
-    --skip-llvm)    SKIP_LLVM=1 ;;
-    --skip-libplist) SKIP_LIBPLIST=1 ;;
-    --force-llvm)   FORCE_LLVM=1 ;;
-    *) echo "usage: $0 [--check] [--skip-llvm] [--skip-libplist] [--force-llvm]" >&2; exit 2 ;;
+    --check)          CHECK=1 ;;
+    --skip-llvm)      SKIP_LLVM=1 ;;
+    --skip-libplist)  SKIP_LIBPLIST=1 ;;
+    --force-llvm)     FORCE_LLVM=1 ;;
+    --force-libplist) FORCE_LIBPLIST=1 ;;
+    *) echo "usage: $0 [--check] [--skip-llvm] [--skip-libplist] [--force-llvm] [--force-libplist]" >&2; exit 2 ;;
   esac
 done
 
@@ -87,7 +107,7 @@ find_sdk() {
 SDK="$(find_sdk || true)"
 [[ -n "$SDK" && -d "$SDK" ]] || die "no iPhoneOS SDK found (set XBUILD_SDK or run 'xbuild sdk install')"
 SDK="$(cd "$SDK" && pwd -P)"
-# The Darwin SDK bundle owns toolset/bin/ld64.lld (held by xtool and read by xbuild).
+# The Darwin SDK bundle owns toolset/bin/ld64.lld (read by xbuild).
 SDK_BUNDLE="${SDK%%/Developer/Platforms/*}"
 [[ "$SDK_BUNDLE" != "$SDK" ]] || SDK_BUNDLE=""
 
@@ -129,6 +149,10 @@ ld64_installed_path() {
     echo "$SDK_BUNDLE/toolset/bin/orig/ld64.lld"
   elif [[ -n "$SDK_BUNDLE" && -f "$SDK_BUNDLE/toolset/bin/ld64.lld" ]]; then
     echo "$SDK_BUNDLE/toolset/bin/ld64.lld"
+  elif [[ -f "$HOME/.local/bin/ld64.lld" ]]; then
+    echo "$HOME/.local/bin/ld64.lld"
+  elif [[ -f "$HOME/.local/share/xbuild/bin/ld64.lld" ]]; then
+    echo "$HOME/.local/share/xbuild/bin/ld64.lld"
   elif [[ -f "$PREP/bin/ld64.lld" ]]; then
     echo "$PREP/bin/ld64.lld"
   fi
@@ -234,8 +258,13 @@ build_llvm() {
     installed="$dest"
     echo "    installed to $dest"
   else
-    installed="$PREP/bin/ld64.lld"
-    echo "    no SDK bundle toolset found; exporting XBUILD_LD64=$installed is required"
+    # No Darwin SDK bundle toolset: install into a user-local directory that
+    # xbuild also searches, so plain `xbuild build .` picks it up.
+    mkdir -p "$HOME/.local/bin"
+    cp "$PREP/bin/ld64.lld" "$HOME/.local/bin/ld64.lld"
+    chmod +x "$HOME/.local/bin/ld64.lld"
+    installed="$HOME/.local/bin/ld64.lld"
+    echo "    installed to $installed"
   fi
 
   touch "$stamp"
@@ -268,32 +297,88 @@ check_libplist() {
   return $ok
 }
 
+# Upstream release tarballs ship a generated ./configure, so no host
+# autotools/autogen.sh is needed.  The extracted tree is cached under $PREP.
+download_libplist() { # dest
+  local dest="$1" tmp archive archive_name
+  tmp="$dest.tmp"
+  archive_name="${LIBPLIST_URL##*/}"
+  [[ "$archive_name" == *tar* ]] || archive_name="libplist-$LIBPLIST_TAG.tar.bz2"
+  archive="$PREP/$archive_name"
+  mkdir -p "$PREP" "$tmp"
+  log "downloading libplist $LIBPLIST_TAG from $LIBPLIST_URL"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --connect-timeout 15 -o "$archive" "$LIBPLIST_URL" ||
+      die "failed to download libplist from $LIBPLIST_URL (set LIBPLIST_SRC to use a local checkout)"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$archive" "$LIBPLIST_URL" ||
+      die "failed to download libplist from $LIBPLIST_URL (set LIBPLIST_SRC to use a local checkout)"
+  else
+    die "curl or wget is required to download libplist (set LIBPLIST_SRC to use a local checkout)"
+  fi
+  tar -xf "$archive" -C "$tmp" --strip-components=1 ||
+    die "failed to extract $archive (set LIBPLIST_SRC or LIBPLIST_TAG)"
+  [[ -f "$tmp/configure" && -f "$tmp/include/plist/plist.h" ]] ||
+    die "downloaded libplist archive has no generated ./configure (set LIBPLIST_SRC or LIBPLIST_TAG)"
+  rm -f "$archive"
+  rm -rf "$dest"
+  mv "$tmp" "$dest"
+  log "libplist $LIBPLIST_TAG source ready: $dest"
+}
+
+ensure_libplist_src() {
+  if [[ -f "$LIBPLIST_SRC/configure" && -f "$LIBPLIST_SRC/include/plist/plist.h" ]]; then
+    if [[ $LIBPLIST_MANAGED -eq 0 || $FORCE_LIBPLIST -eq 0 ]]; then
+      return 0
+    fi
+    log "forcing libplist $LIBPLIST_TAG re-download"
+    rm -rf "$LIBPLIST_SRC"
+  fi
+  [[ $LIBPLIST_MANAGED -eq 1 ]] ||
+    die "libplist source not found at $LIBPLIST_SRC (set LIBPLIST_SRC, or unset it to download upstream $LIBPLIST_TAG)"
+  download_libplist "$LIBPLIST_SRC"
+}
+
 build_libplist() {
-  local build prefix lib src_copy
+  local build prefix lib src src_copy
+  ensure_libplist_src
   [[ -d "$LIBPLIST_SRC" ]] || die "libplist source not found at $LIBPLIST_SRC (set LIBPLIST_SRC)"
   [[ -f "$LIBPLIST_SRC/configure" ]] || die "libplist at $LIBPLIST_SRC has no ./configure (checkout a release or run autogen.sh)"
+  [[ -f "$LIBPLIST_SRC/include/plist/plist.h" ]] || die "libplist at $LIBPLIST_SRC has no include/plist/plist.h"
 
   build="$PREP/libplist-build"
   prefix="$PREP/libplist-prefix"
-  src_copy="$PREP/libplist-src"
+  src_copy="$PREP/libplist-build-src"
   mkdir -p "$build"
 
-  # Copy the source to a clean tree: autotools refuses an out-of-tree build
-  # when the source directory itself is already configured (as the sibling
-  # checkout may be), and keeping the user's checkout untouched avoids clashing
-  # with an in-tree build there.
-  if [[ ! -f "$src_copy/.copied" || "$LIBPLIST_SRC/configure.ac" -nt "$src_copy/.copied" ]]; then
-    log "copying libplist source to $src_copy"
-    rm -rf "$src_copy"
-    mkdir -p "$src_copy"
-    (cd "$LIBPLIST_SRC" && tar --exclude=.git --exclude=autom4te.cache -cf - .) |
-      (cd "$src_copy" && tar -xf -)
-    if [[ -f "$src_copy/Makefile" ]]; then
-      (cd "$src_copy" && make distclean >/dev/null 2>&1 || true)
-    fi
-    touch "$src_copy/.copied"
+  if [[ $FORCE_LIBPLIST -eq 1 ]]; then
+    rm -f "$src_copy/.copied"
     rm -rf "$build"
     mkdir -p "$build"
+  fi
+
+  if [[ $LIBPLIST_MANAGED -eq 1 ]]; then
+    # A downloaded release tarball is pristine; configure runs out of tree in $build.
+    src="$LIBPLIST_SRC"
+  else
+    src="$src_copy"
+    # Copy the source to a clean tree: autotools refuses an out-of-tree build
+    # when the source directory itself is already configured (as the sibling
+    # checkout may be), and keeping the user's checkout untouched avoids clashing
+    # with an in-tree build there.
+    if [[ ! -f "$src_copy/.copied" || "$LIBPLIST_SRC/configure.ac" -nt "$src_copy/.copied" ]]; then
+      log "copying libplist source to $src_copy"
+      rm -rf "$src_copy"
+      mkdir -p "$src_copy"
+      (cd "$LIBPLIST_SRC" && tar --exclude=.git --exclude=autom4te.cache -cf - .) |
+        (cd "$src_copy" && tar -xf -)
+      if [[ -f "$src_copy/Makefile" ]]; then
+        (cd "$src_copy" && make distclean >/dev/null 2>&1 || true)
+      fi
+      touch "$src_copy/.copied"
+      rm -rf "$build"
+      mkdir -p "$build"
+    fi
   fi
 
   log "building libplist for iOS (arm64, $DEPLOYMENT_TARGET) from $LIBPLIST_SRC"
@@ -312,12 +397,13 @@ build_libplist() {
       export LDFLAGS="${LDFLAGS:-} -fuse-ld=$ld64 -Xlinker -arch -Xlinker arm64 -Xlinker -platform_version -Xlinker ios -Xlinker $DEPLOYMENT_TARGET -Xlinker $DEPLOYMENT_TARGET"
     fi
     if [[ ! -f Makefile ]]; then
-      "$src_copy/configure" \
+      "$src/configure" \
         --host=aarch64-apple-darwin \
         --prefix="$prefix" \
         --disable-shared --enable-static \
         --disable-dependency-tracking \
-        --without-cython
+        --without-cython \
+        --without-tools --without-tests
     fi
     make -j "$JOBS"
   )
@@ -339,7 +425,7 @@ build_libplist() {
     fi
 
     rm -rf "$SDK/usr/include/plist"
-    cp -R "$LIBPLIST_SRC/include/plist" "$SDK/usr/include/plist"
+    cp -R "$src/include/plist" "$SDK/usr/include/plist"
     cp "$lib" "$SDK/usr/lib/libplist-2.0.a"
     log "installed libplist into SDK: $SDK/usr/include/plist and $SDK/usr/lib/libplist-2.0.a"
   fi

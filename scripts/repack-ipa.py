@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Recompress an IPA in place with maximum deflate, verifying every entry.
 
-xtool stores every zip entry uncompressed (compress_type 0), so a 15 MB Mach-O
+Some IPA writers store every zip entry uncompressed (compress_type 0), so a 15 MB Mach-O
 lands in the IPA as 15 MB of bytes.  Deflating it costs nothing and takes the
 same payload to roughly a third.  This is safe on a *signed* IPA: the code
 signature covers the Mach-O and _CodeSignature/CodeResources, not the zip

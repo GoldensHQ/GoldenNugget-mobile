@@ -20,15 +20,14 @@
 //                  its base name.
 //   6  DAEMONS     `preset_has_daemon_changes` recognises both the desktop's
 //                  consolidated "Daemons" entry and this port's "Daemon.*" rows.
-//   7  ROLLBACK    `saveLastApplied` → `prepareRollback` leaves a loadable
-//                  `__Rollback` snapshot; none exists before any apply.
-//   8  ETA         format edge cases and the window/phase/drop logic, with
+//   7  ETA         format edge cases and the window/phase/drop logic, with
 //                  synthetic times so nothing sleeps.
 //
 // Run:
 //   mkdir -p /tmp/appliedstate && cat Nugget/Core/TweakModel.swift \
 //       Nugget/Core/TweakCatalog.swift Nugget/Core/TweakCatalogDaemons.swift \
-//       Nugget/Core/GoldenNuggetPreset.swift Nugget/Core/GoldenNuggetAutosave.swift \
+//       Nugget/Core/YAMLPresetParser.swift Nugget/Core/GoldenNuggetPreset.swift \
+//       Nugget/Core/GoldenNuggetAutosave.swift \
 //       Nugget/Core/GoldenNuggetPresets.swift Nugget/Core/ApplyHistory.swift \
 //       Nugget/Core/ProgressEta.swift scripts/applied-state-check.swift \
 //       > /tmp/appliedstate/main.swift \
@@ -188,9 +187,10 @@ do {
     oldFile.removeValue(forKey: "metadata")
     check(GoldenNuggetPresets.isValidImport(oldFile), "old file without metadata imports")
 
-    let importFile = temp.appendingPathComponent("import.json")
-    try? JSONSerialization.data(withJSONObject: doc, options: [.prettyPrinted])
-        .write(to: importFile)
+    let importFile = temp.appendingPathComponent("import.yaml")
+    let metaText = String(data: try! JSONSerialization.data(withJSONObject: doc["metadata"]!, options: [.sortedKeys]), encoding: .utf8)!
+    let tweaksText = String(data: try! JSONSerialization.data(withJSONObject: doc["tweaks"]!, options: [.sortedKeys]), encoding: .utf8)!
+    try? "metadata: \(metaText)\ntweaks: \(tweaksText)\n".write(to: importFile, atomically: true, encoding: .utf8)
     let (ok1, name1) = GoldenNuggetPresets.importPreset(from: importFile, newName: nil)
     check(ok1 && name1 == "Imported preset", "import names itself from metadata.description")
     let (ok2, name2) = GoldenNuggetPresets.importPreset(from: importFile, newName: nil)
@@ -200,7 +200,7 @@ do {
     let (ok3, name3) = GoldenNuggetPresets.importPreset(from: importFile, newName: "  My new  ")
     check(ok3 && name3 == "My new", "explicit name is sanitized")
     check(GoldenNuggetPresets.exists("My new"), "imported preset exists on disk")
-    let (ok4, err4) = GoldenNuggetPresets.importPreset(from: temp.appendingPathComponent("missing.json"),
+    let (ok4, err4) = GoldenNuggetPresets.importPreset(from: temp.appendingPathComponent("missing.yaml"),
                                                        newName: nil)
     check(!ok4 && !err4.isEmpty, "missing import file fails with a message")
 }
@@ -240,26 +240,11 @@ do {
     check(!GoldenNuggetPresets.presetHasDaemonChanges(doc), "plain tweaks are not a daemon change")
 }
 
-// 7 — rollback snapshot lifecycle.
+// 7 — internal names and progress ETA, with synthetic time.
 do {
-    check(!GoldenNuggetPresets.hasRollback, "no rollback before any apply")
-    check(GoldenNuggetPresets.saveLastApplied(selection: sampleSelection(),
-                                              deviceModel: "iPhone16,1", iosVersion: "27.0"),
-          "saveLastApplied succeeds")
-    GoldenNuggetPresets.prepareRollback()
-    check(GoldenNuggetPresets.hasRollback, "prepareRollback leaves a snapshot")
-    if let rolled = GoldenNuggetPresets.loadRollback(),
-       let applied = GoldenNuggetPresets.load(GoldenNuggetPresets.lastAppliedName) {
-        check(rolled.entries.count == applied.entries.count,
-              "rollback mirrors the last applied snapshot")
-    } else {
-        check(false, "rollback snapshot loads")
-    }
-    check(GoldenNuggetPresets.isInternal(GoldenNuggetPresets.rollbackName), "rollback name is internal")
+    check(GoldenNuggetPresets.isInternal("__Hidden"), "internal names start with __")
     check(!GoldenNuggetPresets.isInternal("Shared"), "user preset name is not internal")
 }
-
-// 8 — progress ETA, with synthetic time.
 do {
     var eta = ProgressEta()
     check(eta.update(0, now: 100) == "", "zero progress never estimates")

@@ -185,7 +185,9 @@ struct TweaksView: View {
             Text("You can get more tweaks, but they are untested with your iOS version. You can change your mind in Settings.")
         }
         .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: [.json]) { result in
+                      allowedContentTypes: [
+                          UTType(filenameExtension: "gnmpreset") ?? .data, .yaml, .data,
+                      ]) { result in
             switch result {
             case .success(let url): importAutosave(from: url)
             case .failure(let error): importError = error.localizedDescription
@@ -237,7 +239,7 @@ struct TweaksView: View {
             Button {
                 showImporter = true
             } label: {
-                Label("Import autosave.json", systemImage: "square.and.arrow.down")
+                Label("Import autosave or preset", systemImage: "square.and.arrow.down")
             }
             .disabled(running)
 
@@ -413,7 +415,15 @@ struct TweaksView: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
-            let preset = try GoldenNuggetPreset.parse(data)
+            let preset: GoldenNuggetPreset
+            if url.pathExtension.lowercased() == "gnmpreset" {
+                guard let document = MergedPresetExport.parse(data) else {
+                    throw GoldenNuggetError("preset: not a valid v3 preset")
+                }
+                preset = try GoldenNuggetPreset.parse(JSONSerialization.data(withJSONObject: document))
+            } else {
+                preset = try GoldenNuggetPreset.parse(data)
+            }
             let report = GoldenNuggetPresetImport.apply(preset, to: &selection,
                                                         deviceVersion: identity.version,
                                                         isIPhone: identity.isIPhone, deviceModel: identity.productType,

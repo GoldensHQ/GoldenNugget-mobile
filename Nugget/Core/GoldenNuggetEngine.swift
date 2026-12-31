@@ -5,7 +5,14 @@ import SwiftUI
 /// An error whose message is meant for the operator, not for a stack trace.
 struct GoldenNuggetError: Error, LocalizedError, Sendable {
     let message: String
-    init(_ message: String) { self.message = message }
+    /// Whether the failure is unexpected enough to show an Error Report sheet.
+    /// User-actionable messages (validation, preflight, mode restrictions) pass
+    /// `false`: the status line already tells the user what to fix.
+    let reportable: Bool
+    init(_ message: String, reportable: Bool = true) {
+        self.message = message
+        self.reportable = reportable
+    }
     var errorDescription: String? { message }
 }
 
@@ -246,11 +253,9 @@ class GoldenNuggetEngine {
         deviceVersion: String,
         isIPhone: Bool,
         deviceModel: String = "",
-        communityPayloads: [TweakPayload] = [],
-        communityPresetEntry: [String: Any]? = nil
+        communityPayloads: [TweakPayload] = []
     ) async throws {
-        // The keepalive covers the whole call: the rollback snapshot before the
-        // device is touched, the restore itself, and the preset save after it.
+        // The keepalive covers the whole call: the device stages and the restore.
         // It is claimed before `loggedRun` reserves the run so an overlapping
         // apply rejected by `InFlightCall` cannot leave this run's screen awake
         // without an owner. `start()` refuses the run when the Always-location
@@ -260,11 +265,7 @@ class GoldenNuggetEngine {
             try ApplyKeepAlive.shared.start()
         }
         do {
-            // `_prepare_rollback_preset` (`main_window_mixins.py:1090`): keep the
-            // last successful apply available as a one-click rollback *before* the
-            // next apply overwrites it.  Best-effort, like the reference.
             try await loggedRun("apply") {
-                GoldenNuggetPresets.prepareRollback()
                 try await applyTweaksRun(selection: selection,
                                          posterBoard: posterBoard,
                                          statusBar: statusBar,
@@ -272,18 +273,6 @@ class GoldenNuggetEngine {
                                          iconThemes: iconThemes,
                                          deviceVersion: deviceVersion,
                                          isIPhone: isIPhone, deviceModel: deviceModel, communityPayloads: communityPayloads)
-            }
-            // `_save_last_applied_preset` (`main_window_mixins.py:1101`): a run
-            // that returned is a successful apply — it becomes the rollback source
-            // for the next one.  The model string is derived because the engine
-            // does not carry a full identity; the snapshot is internal metadata.
-            _ = GoldenNuggetPresets.saveLastApplied(selection: selection,
-                                                    deviceModel: deviceModel.isEmpty ? (isIPhone ? "iPhone" : "iPad") : deviceModel,
-                                                    iosVersion: deviceVersion,
-                                                    iconThemes: iconThemes.themes.map(\.dictionary))
-            if let entry = communityPresetEntry {
-                do { try GoldenNuggetPresets.attachTemplates(entry, to: GoldenNuggetPresets.lastAppliedName) }
-                catch { log("Template rollback snapshot could not be saved: \(error.localizedDescription)") }
             }
         } catch {
             await MainActor.run { ApplyKeepAlive.shared.finish(token: keepAliveToken) }
@@ -322,7 +311,7 @@ class GoldenNuggetEngine {
         try safety.requireAllowed(features: features)
         try safety.validateCommunity(communityPayloads)
         for warning in safety.warnings(for: selection) + safety.warnings(forFeatures: features) { log("HotLoad warning: \(warning)") }
-        if let issue = selection.validationIssue() { throw GoldenNuggetError(issue) }
+        if let issue = selection.validationIssue() { throw GoldenNuggetError(issue, reportable: false) }
         let compiled = TweakCompiler.compile(selection: selection,
                                              deviceVersion: deviceVersion,
                                              isIPhone: isIPhone, deviceModel: deviceModel,
@@ -393,7 +382,7 @@ class GoldenNuggetEngine {
             throw GoldenNuggetError("Nothing to apply: no tweak is enabled (or every enabled one "
                 + "was skipped), skip setup is off, the status bar is untouched, there is "
                 + "nothing selected on the PosterBoard or Icon Themes pages, and no template "
-                + "delivers through a backup domain.")
+                + "delivers through a backup domain.", reportable: false)
         }
         log("Tweaks: \(tweakPayloads.count) file(s) from \(compiled.locations.count) plist(s)")
         for location in compiled.locations { log("  → \(location.rawValue)") }
@@ -441,7 +430,7 @@ class GoldenNuggetEngine {
                     + "(\(posterBoard.describe)) together with wallpapers selected. A reset run "
                     + "installs no wallpapers — it clears the store and returns before the packs "
                     + "are read — so applying this would wipe every wallpaper and add none. Turn "
-                    + "the reset off to install the wallpapers, or unselect them to run the reset.")
+                    + "the reset off to install the wallpapers, or unselect them to run the reset.", reportable: false)
             }
             log("PosterBoard: \(posterBoard.describe) — this run clears the store and installs "
                 + "nothing.")
@@ -454,7 +443,7 @@ class GoldenNuggetEngine {
         if !posterKitOptions.isEmpty {
             if posterBoard.isActive || templates.isActive {
                 throw GoldenNuggetError("Apply PosterKit settings separately from wallpaper "
-                    + "imports and resets.")
+                    + "imports and resets.", reportable: false)
             }
             log("PosterKit: \(posterKitOptions.count) setting(s)")
         }
@@ -511,7 +500,7 @@ class GoldenNuggetEngine {
             let payloads = Hotd0g.payloadsForWrite(
                 skipSetup.payloads + tweakPayloads + statusBarPayloads + iconDelivery.payloads)
             guard !payloads.isEmpty else {
-                throw GoldenNuggetError("Nothing to apply: no tweak is enabled.")
+                throw GoldenNuggetError("Nothing to apply: no tweak is enabled.", reportable: false)
             }
             log("Hotd0g: writing \(payloads.count) payload(s) directly")
             var written = 0
@@ -558,12 +547,12 @@ class GoldenNuggetEngine {
                         "Hotd0g can't write any selected file. It only reaches "
                         + Hotd0g.reachableRootDescription
                         + (areas.isEmpty ? "" : ". Out of reach: \(areas)")
-                        + ". A full protective backup is required for these tweaks.")
+                        + ". A full protective backup is required for these tweaks.", reportable: false)
                 }
                 throw GoldenNuggetError(
                     "Hotd0g could not write any reachable file"
                     + (failedNames.isEmpty ? "." : " (\(hotd0gShortList(failedNames))).")
-                    + " A full protective backup is required for these tweaks.")
+                    + " A full protective backup is required for these tweaks.", reportable: false)
             }
             if skippedCount > 0 || !failedNames.isEmpty {
                 var parts = ["Hotd0g wrote \(written)/\(payloads.count) file(s)"]
@@ -575,7 +564,7 @@ class GoldenNuggetEngine {
                     parts.append("\(failedNames.count) failed (\(hotd0gShortList(failedNames)))")
                 }
                 throw GoldenNuggetError(parts.joined(separator: ". ")
-                    + ". A full protective backup is required for the files Hotd0g cannot write.")
+                    + ". A full protective backup is required for the files Hotd0g cannot write.", reportable: false)
             }
             log("Apply succeeded: \(written) payload(s) written via Hotd0g.")
             log("Respring required; the app will respring shortly.")
@@ -746,7 +735,7 @@ class GoldenNuggetEngine {
             let plan = try CommunityApplyRecord.resetPlan(udid)
             for path in plan.remaining { log("Community file requires manual recovery: \(path)") }
             guard !plan.payloads.isEmpty else {
-                throw GoldenNuggetError("No recorded Managed Preferences to reset. Other replaced files require manual recovery: \(plan.remaining.joined(separator: ", "))")
+                throw GoldenNuggetError("No recorded Managed Preferences to reset. Other replaced files require manual recovery: \(plan.remaining.joined(separator: ", "))", reportable: false)
             }
             try await deliver(payloads: plan.payloads, udid: udid, version: version, label: "community reset") {
                 log("Community Managed Preferences reset. Reboot the device.")
@@ -765,15 +754,15 @@ class GoldenNuggetEngine {
                                      templates: [TemplateFile] = []) throws {
         if templates.contains(where: \.isContainer) {
             throw GoldenNuggetError("Direct Hotd0g only installs template descriptors. A selected "
-                + "template also carries container files; switch to \"Protective backup\" to apply all of them.")
+                + "template also carries container files; switch to \"Protective backup\" to apply all of them.", reportable: false)
         }
         if posterBoard.fullReset || !posterBoard.resetModes.isEmpty {
             throw GoldenNuggetError("Direct Hotd0g cannot reset the PosterBoard store — it only adds "
-                + "wallpapers. Switch the apply mode to \"Protective backup\" for a reset.")
+                + "wallpapers. Switch the apply mode to \"Protective backup\" for a reset.", reportable: false)
         }
         if posterBoard.video != nil {
             throw GoldenNuggetError("Direct Hotd0g cannot apply a PosterBoard video: its frames are "
-                + "staged for a restore. Switch the apply mode to \"Protective backup\".")
+                + "staged for a restore. Switch the apply mode to \"Protective backup\".", reportable: false)
         }
     }
 
@@ -891,7 +880,7 @@ class GoldenNuggetEngine {
 
         try await HotLoadService.requireAllowed(features: ["Status Bar"])
         guard selection.isActive else {
-            throw GoldenNuggetError("Turn on \"Enable Status Bar Modifications\" before applying the status bar through Hotd0g.")
+            throw GoldenNuggetError("Turn on \"Enable Status Bar Modifications\" before applying the status bar through Hotd0g.", reportable: false)
         }
         let resolvedVersion = deviceVersion.isEmpty ? DeviceIdentity.local.version : deviceVersion
         let mechanism = StatusBarMechanism.mechanism(for: resolvedVersion)
@@ -904,12 +893,12 @@ class GoldenNuggetEngine {
         }
         guard let path = TweakDomainMap.absolutePath(domain: mechanism.domain,
                                                      relativePath: mechanism.restorePath) else {
-            throw GoldenNuggetError("Status bar: no device path for domain \(mechanism.domain).")
+            throw GoldenNuggetError("Status bar: no device path for domain \(mechanism.domain).", reportable: false)
         }
         guard Hotd0g.isReachable(path: path) else {
             throw GoldenNuggetError(
                 "Hotd0g cannot write \(path): it only reaches "
-                + Hotd0g.reachableRootDescription + ".")
+                + Hotd0g.reachableRootDescription + ".", reportable: false)
         }
         // A stock device can be missing SpringBoard's directory on the very
         // first override; create it through the granted Library lease first.
@@ -965,7 +954,7 @@ class GoldenNuggetEngine {
         let ios27 = major >= 27 && !dev.forcePartialRestore
         let hasEligibility = payloads.contains { $0.domain == "SysContainerDomain-com.apple.eligibilityd" }
         if hasEligibility && !ios27 {
-            throw GoldenNuggetError("Siri AI overrides require an unencrypted protective backup. Disable forced partial restore and retry.")
+            throw GoldenNuggetError("Siri AI overrides require an unencrypted protective backup. Disable forced partial restore and retry.", reportable: false)
         }
         // Reported before the fork, because this number *is* the fork: the
         // branch lines below say where the run went, this says why.
@@ -989,58 +978,61 @@ class GoldenNuggetEngine {
         // regardless of any development switch. It uses the photo-library
         // permission, so it needs no tunnel and only exports assets that are new
         // or changed since the last apply.
+        //
+        // It runs in its own task alongside the device stages (protection pull,
+        // prune, restore): the photo export reads the local library and writes
+        // the app container, so it shares nothing with the tunnel and does not
+        // slow the apply down. The task is awaited on both the success and the
+        // failure path before this run returns, so its log lines stay inside
+        // this run and no next run starts while it still writes the store.
         clearProgress()
         log("Photos: backing up new and changed media…")
-        await photoMediaBackup()
+        let mediaTask = Task { await self.photoMediaBackup() }
 
-        let backupRoot: URL
-        let prune: Bool
-        if ios27 {
-            log("Manifest format: sqlite (iOS 27+ path), protective backup pulled")
-            if let preparedBackupRoot {
-                backupRoot = preparedBackupRoot
-                log("Protective backup: reusing the backup already pulled for PosterBoard extraction")
-            } else {
-                backupRoot = try await protectiveBackup(udid: udid)
-            }
-            if hasEligibility {
-                let manifestURL = backupRoot.appendingPathComponent(udid).appendingPathComponent("Manifest.plist")
-                let data = try Data(contentsOf: manifestURL)
-                let manifest = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-                guard manifest?["IsEncrypted"] as? Bool == false else {
-                    throw GoldenNuggetError("Siri AI overrides require a confirmed unencrypted protective backup. Disable local backup encryption (on the device: Settings → General → Transfer or Reset [Device] → Reset → Reset All Settings, or in Finder / Apple Devices / iTunes with the backup password) and retry.")
+        do {
+            let backupRoot: URL
+            let prune: Bool
+            if ios27 {
+                log("Manifest format: sqlite (iOS 27+ path), protective backup pulled")
+                if let preparedBackupRoot {
+                    backupRoot = preparedBackupRoot
+                    log("Protective backup: reusing the backup already pulled for PosterBoard extraction")
+                } else {
+                    backupRoot = try await protectiveBackup(udid: udid)
                 }
+                if hasEligibility {
+                    let manifestURL = backupRoot.appendingPathComponent(udid).appendingPathComponent("Manifest.plist")
+                    let data = try Data(contentsOf: manifestURL)
+                    let manifest = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+                    guard manifest?["IsEncrypted"] as? Bool == false else {
+                        throw GoldenNuggetError("Siri AI overrides require a confirmed unencrypted protective backup. Disable local backup encryption (on the device: Settings → General → Transfer or Reset [Device] → Reset → Reset All Settings, or in Finder / Apple Devices / iTunes with the backup password) and retry.", reportable: false)
+                    }
+                }
+                prune = true
+            } else {
+                log("Manifest format: legacy MBDB (iOS 26 path), built from nothing")
+                backupRoot = try await partialRestore(udid: udid)
+                prune = false
             }
-            prune = true
-            // AFC is an optional extra backup, never the apply's media path. It
-            // is the only way to remove originals after a verified copy, but a
-            // run is not the place to do that: the Media page offers it with a
-            // count and a free-space figure in front of the user. This pull is
-            // therefore always non-destructive, and off unless asked for.
-            if dev.useAfcMediaBackup {
-                clearProgress()
-                log("AFC media: optional backup requested (Dev.UseAfcMediaBackup)")
-                await mediaBackup(deletingOriginals: false)
-            }
-        } else {
-            log("Manifest format: legacy MBDB (iOS 26 path), built from nothing")
-            backupRoot = try await partialRestore(udid: udid)
-            prune = false
+
+            clearProgress()
+            log("Pruning and injecting tweaks…")
+            try await BackupInjector.pruneAndInject(
+                backupRoot: backupRoot,
+                udid: udid,
+                tweakPayloads: payloads,
+                posterBoardSnapshot: posterBoardSnapshot,
+                prune: prune,
+                ios27: ios27
+            )
+
+            try await runRestore(backupRoot: backupRoot, udid: udid, label: label,
+                                 onSuccess: onSuccess)
+            await mediaTask.value
+        } catch {
+            await mediaTask.value
+            throw error
         }
-
-        clearProgress()
-        log("Pruning and injecting tweaks…")
-        try await BackupInjector.pruneAndInject(
-            backupRoot: backupRoot,
-            udid: udid,
-            tweakPayloads: payloads,
-            posterBoardSnapshot: posterBoardSnapshot,
-            prune: prune,
-            ios27: ios27
-        )
-
-        try await runRestore(backupRoot: backupRoot, udid: udid, label: label,
-                             onSuccess: onSuccess)
     }
 
     /// Put the named pages back to stock, on the device.
@@ -1104,7 +1096,7 @@ class GoldenNuggetEngine {
         defer { runStage.done() }
 
         guard !pages.isEmpty else {
-            throw GoldenNuggetError("No page was selected — nothing to reset.")
+            throw GoldenNuggetError("No page was selected — nothing to reset.", reportable: false)
         }
 
         // Hotd0g: write the reset payloads straight to the device filesystem,
@@ -1133,7 +1125,7 @@ class GoldenNuggetEngine {
             let payloads = Hotd0g.payloadsForWrite(
                 plan.payloads + extraPayloads + skipSetup.payloads)
             guard !payloads.isEmpty else {
-                throw GoldenNuggetError("Every selected page resolved to no file — nothing to reset.")
+                throw GoldenNuggetError("Every selected page resolved to no file — nothing to reset.", reportable: false)
             }
             log("Hotd0g reset: \(payloads.count) payload(s)")
             var written = 0
@@ -1180,12 +1172,12 @@ class GoldenNuggetEngine {
                         "Hotd0g can't reset these files. It only reaches "
                         + Hotd0g.reachableRootDescription
                         + (areas.isEmpty ? "" : ". Out of reach: \(areas)")
-                        + ". A full protective backup is required for a complete reset.")
+                        + ". A full protective backup is required for a complete reset.", reportable: false)
                 }
                 throw GoldenNuggetError(
                     "Hotd0g could not write any reset file"
                     + (failedNames.isEmpty ? "." : " (\(hotd0gShortList(failedNames))).")
-                    + " \(skippedCount) skipped outside reach. A full protective backup is required for a complete reset.")
+                    + " \(skippedCount) skipped outside reach. A full protective backup is required for a complete reset.", reportable: false)
             }
             if skippedCount > 0 || !failedNames.isEmpty {
                 var parts = ["Hotd0g reset wrote \(written)/\(payloads.count) file(s)"]
@@ -1197,7 +1189,7 @@ class GoldenNuggetEngine {
                     parts.append("\(failedNames.count) failed (\(hotd0gShortList(failedNames)))")
                 }
                 throw GoldenNuggetError(parts.joined(separator: ". ")
-                    + ". A full protective backup is required for the files Hotd0g cannot write.")
+                    + ". A full protective backup is required for the files Hotd0g cannot write.", reportable: false)
             }
             log("Reset succeeded: \(written) payload(s) written via Hotd0g.")
             // The respring is the view's job, exactly as it is after an apply:
@@ -1220,7 +1212,7 @@ class GoldenNuggetEngine {
 
         let plan = TweakReset.plan(pages: pages, ios27: ios27)
         guard !plan.payloads.isEmpty else {
-            throw GoldenNuggetError("Every selected page resolved to no file — nothing to reset.")
+            throw GoldenNuggetError("Every selected page resolved to no file — nothing to reset.", reportable: false)
         }
 
         // The reference appends the skip-setup files to the *reset's* file list
@@ -1298,19 +1290,22 @@ class GoldenNuggetEngine {
     /// A failure is logged, not thrown. The store is a copy, not a precondition
     /// for writing preferences, and a media failure must not cost the user the
     /// tweak run they started.
+    ///
+    /// Runs on its own task in parallel with the device stages of an apply, so
+    /// it must not touch the shared progress state: `clearProgress()` here would
+    /// wipe the protective-backup progress bar while the pull is still running.
+    /// The apply clears progress around the device stages itself.
     private func photoMediaBackup() async {
         if ApplyMethodSettings.current == .hotd0g {
             log("Photos: backup skipped — Hotd0g does not use the protective media backup")
-            clearProgress()
             return
         }
         PhotoMediaBackup.ensureService()
         // A background copy owns the same store. Keep what it has already saved
         // instead of turning a normal collision into a FAILED line.
-        guard !AfcMediaBackup.isTransferActive else {
+        guard !PhotoMediaBackup.isTransferActive else {
             log("Photos: a media copy is still running — this apply keeps what the "
                 + "store already has")
-            clearProgress()
             return
         }
         do {
@@ -1319,36 +1314,6 @@ class GoldenNuggetEngine {
         } catch {
             log("Photos: FAILED — \(error.localizedDescription)")
         }
-        clearProgress()
-    }
-
-    /// The optional AFC stage, kept only for users who want a second copy of
-    /// the device's Media tree. It never deletes an original on an apply.
-    private func mediaBackup(deletingOriginals: Bool) async {
-        guard !AfcMediaBackup.isTransferActive else {
-            log("AFC media: a background pull is still running — this run keeps what the "
-                + "store already has")
-            clearProgress()
-            return
-        }
-        do {
-            let survey = try await AfcMediaBackup.survey()
-            guard !survey.files.isEmpty else {
-                log("AFC media: nothing in \(AfcMediaBackup.trees.joined(separator: "/")) "
-                    + "— skipped")
-                return
-            }
-            log("AFC media: pulling \(survey.files.count) file(s), \(survey.bytes) byte(s)")
-            let manifest = try await AfcMediaBackup.pull(deletingOriginals: deletingOriginals) {
-                AppLog.write($0)
-            }
-            let removed = manifest.entries.filter(\.deleted).count
-            log("AFC media: stored \(manifest.entries.count) file(s), \(removed) removed "
-                + "from the device")
-        } catch {
-            log("AFC media: FAILED — \(error.localizedDescription)")
-        }
-        clearProgress()
     }
 
     // MARK: - Media facade
@@ -1438,22 +1403,22 @@ class GoldenNuggetEngine {
     /// The counterpart of the automatic backup, and the one button the user is
     /// expected to press: after a reset — or after reinstalling the app's data —
     /// this creates new assets from the verified copies with the native Photos
-    /// permission. No AFC write, gateway or device path is involved. Runs as a
+    /// permission. No gateway or device path is involved. Runs as a
     /// run (`InFlightCall`), so it cannot overlap with an apply.
     func restoreMedia() async throws {
         try await loggedRun("media restore") {
             PhotoMediaBackup.ensureService()
             // A backup writes the same store. The transfer lock would reject a
             // concurrent restore with a generic "busy"; say what is happening.
-            guard !AfcMediaBackup.isTransferActive else {
+            guard !PhotoMediaBackup.isTransferActive else {
                 throw GoldenNuggetError("A media backup is still running. "
                     + "Restore media can start once it finishes — what it has copied so "
-                    + "far is already kept.")
+                    + "far is already kept.", reportable: false)
             }
             guard PhotoMediaBackup.restorableCount > 0 else {
                 throw GoldenNuggetError(
                     "The media store is empty — there is nothing to put back. Every apply "
-                    + "backs up the photo library, and the Media page can back it up by hand.")
+                    + "backs up the photo library, and the Media page can back it up by hand.", reportable: false)
             }
             log("Photos: restoring the stored media into the photo library")
             try await PhotoMediaBackup.restore { line in AppLog.write(line) }
@@ -1506,10 +1471,10 @@ class GoldenNuggetEngine {
         try await HotLoadService.requireAllowed()
         let minimuxer = Minimuxer.shared()
         guard await testReady(minimuxer) else {
-            throw GoldenNuggetError("minimuxer is not ready. Ensure WiFi and a working tunnel (LocalDevVPN or WireGuard + em_proxy), then select a pairing file.")
+            throw GoldenNuggetError("minimuxer is not ready. Ensure WiFi and a working tunnel (LocalDevVPN or WireGuard + em_proxy), then select a pairing file.", reportable: false)
         }
         guard let udid = try await minimuxer.core.fetchUDID() else {
-            throw GoldenNuggetError("Could not fetch device UDID")
+            throw GoldenNuggetError("Could not fetch device UDID", reportable: false)
         }
         log("UDID: \(udid)")
         log("Tunnel: \(Tunnel.describe())")
@@ -1543,7 +1508,7 @@ class GoldenNuggetEngine {
                 "Could not read the device's iOS version (lockdown ProductVersion), which this run "
                 + "needs to choose a manifest format: iOS 27+ gets a protective backup pulled from the "
                 + "device with a sqlite Manifest.db, iOS 26 a legacy MBDB backup synthesised on the "
-                + "host. Unlock the device, confirm the tunnel is up, then run again.")
+                + "host. Unlock the device, confirm the tunnel is up, then run again.", reportable: false)
         }
         log("device version: lockdown answered \(identity.version)")
         return identity.version

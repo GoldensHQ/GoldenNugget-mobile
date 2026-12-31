@@ -711,11 +711,8 @@ struct GoldenNuggetView: View {
             // store changed, but a first read of a large library is still a
             // decode — never on the page's thread.
             let totals = await Task.detached { () -> (files: Int, bytes: Int64)? in
-                let afc = AfcMediaBackup.storeTotals()
-                let photos = PhotoMediaBackup.storeTotals()
-                let files = (afc?.files ?? 0) + (photos?.files ?? 0)
-                guard files > 0 else { return nil }
-                return (files, (afc?.bytes ?? 0) + (photos?.bytes ?? 0))
+                guard let photos = PhotoMediaBackup.storeTotals() else { return nil }
+                return (photos.files, photos.bytes)
             }.value
             await MainActor.run {
                 mediaTotals = totals.map { MediaTotals(files: $0.files, bytes: $0.bytes) }
@@ -804,11 +801,12 @@ struct GoldenNuggetView: View {
                 recordedError = "stopped by the user (\(failure.label))"
                 activityPhase = .stopped
             } catch {
-                let msg = (error as? GoldenNuggetError)?.message ?? error.localizedDescription
+                let detail = error as? GoldenNuggetError
+                let msg = detail?.message ?? error.localizedDescription
                 text = "❌ \(msg)"
                 tone = .error
                 recordedError = msg
-                if !isDeviceRefusal(msg) {
+                if (detail?.reportable ?? true) && !isExpectedRunError(msg) {
                     crashReport = makeRunCrashReport(error: msg, device: device, operation: "Reset")
                 }
             }
@@ -1500,8 +1498,7 @@ struct GoldenNuggetView: View {
                                                                 iconThemes: icons,
                                                                 deviceVersion: device.version,
                                                                 isIPhone: device.isIPhone, deviceModel: device.productType,
-                                                                communityPayloads: try CommunityTemplateStore.shared.compile(version: device.version),
-                                                                communityPresetEntry: CommunityTemplateStore.shared.presetEntry)
+                                                                communityPayloads: try CommunityTemplateStore.shared.compile(version: device.version))
                 let hotd0g = ApplyMethodSettings.current == .hotd0g
                 text = hotd0g ? "Applied. Respringing…" : "Applied. Reboot the device."
                 tone = .success
@@ -1524,11 +1521,12 @@ struct GoldenNuggetView: View {
                 recordedError = "stopped by the user (\(failure.label))"
                 activityPhase = .stopped
             } catch {
-                let msg = (error as? GoldenNuggetError)?.message ?? error.localizedDescription
+                let detail = error as? GoldenNuggetError
+                let msg = detail?.message ?? error.localizedDescription
                 text = "❌ \(msg)"
                 tone = .error
                 recordedError = msg
-                if !isDeviceRefusal(msg) {
+                if (detail?.reportable ?? true) && !isExpectedRunError(msg) {
                     crashReport = makeRunCrashReport(error: msg, device: device, operation: "Apply")
                 }
             }
@@ -1574,17 +1572,21 @@ struct GoldenNuggetView: View {
         }
     }
 
-    /// Device-domain refusals are expected device responses, not app crashes:
-    /// the message is shown and logged, but no crash-report sheet is opened.
-    /// Codes 105, 205 and 211 surface as their actionable messages, so those
-    /// are matched too. Shared by both runs so a reset failure is classified
-    /// exactly like the apply failure it is.
-    private func isDeviceRefusal(_ msg: String) -> Bool {
-        msg.localizedCaseInsensitiveContains("MBErrorDomain")
-            || msg.localizedCaseInsensitiveContains("Not enough space")
-            || msg.localizedCaseInsensitiveContains("Not enough free disk space")
-            || msg.localizedCaseInsensitiveContains("Disable Find My and try again")
-            || msg.localizedCaseInsensitiveContains("This iOS build no longer lets Hotd0g")
+    /// Expected, user-actionable failures (a device refusal, a full disk, a
+    /// permission or mode restriction) are shown on the status line and logged,
+    /// but do not open the Error Report sheet. Only unexpected failures do.
+    /// Shared by both runs so a reset failure is classified exactly like the
+    /// apply failure it is.
+    private func isExpectedRunError(_ msg: String) -> Bool {
+        let lower = msg.lowercased()
+        return lower.contains("mberrordomain")
+            || lower.contains("not enough space")
+            || lower.contains("not enough free disk space")
+            || lower.contains("disable find my and try again")
+            || lower.contains("hotd0g could not grant")
+            || lower.contains("switch posterboard to \"protective backup\"")
+            || lower.contains("always location permission is required")
+            || lower.contains("previous device operation is still running")
     }
 
     /// Find My / FMIP refusal detected from the restore error.
@@ -1608,14 +1610,14 @@ struct GoldenNuggetView: View {
         }
     }
 
-    /// Build a plain-text crash report for a failed run, so the user can copy
-    /// it or paste it into a Discord message or a GitHub issue.
+    /// Build a plain-text error report for an unexpected failed run, so the user
+    /// can copy it or paste it into a Discord message or a GitHub issue.
     private func makeRunCrashReport(error: String, device: DeviceIdentity, operation: String) -> String {
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "10.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "15"
         let timestamp = ISO8601DateFormatter().string(from: Date())
         return """
-        GoldenNugget Mobile Crash Report
+        GoldenNugget Mobile Error Report
         Time: \(timestamp)
         App: \(appVersion) (\(build))
         Operation: \(operation)
@@ -1813,7 +1815,7 @@ struct GoldenNuggetView: View {
     }
 }
 
-/// A small sheet that shows a failed run's crash report and offers to copy it or
+/// A small sheet that shows a failed run's error report and offers to copy it or
 /// open the project's Discord / issue tracker.
 struct RunCrashReportSheet: View {
     let report: String
@@ -1833,7 +1835,7 @@ struct RunCrashReportSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
             }
-            .navigationTitle("Crash Report")
+            .navigationTitle("Error Report")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

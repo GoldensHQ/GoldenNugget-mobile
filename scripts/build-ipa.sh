@@ -76,8 +76,7 @@ cp -R "$APP_PATH" build/Payload/GoldenNuggetMobile.app
 # artwork only (measured: mean rgb ~(226,160,58) against the stack's light layer
 # (214,143,36) and dark layer (109,67,30)), and a loose icon at the bundle root
 # wins over the catalog's rendition — so shipping them puts the light icon on a
-# dark home screen and the dark half never shows.  Same decision as the xtool
-# bundle in xtool.yml, which ships the car and no loose icons.
+# dark home screen and the dark half never shows.
 #
 # `ASSETCATALOG_COMPILER_STANDALONE_ICON_BEHAVIOR = none` does NOT suppress them:
 # measured with --standalone-icon-behavior default/all/none, an icon stack emits

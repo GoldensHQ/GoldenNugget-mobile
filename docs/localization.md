@@ -10,13 +10,10 @@ Catalog; there is no `.lproj` file to edit by hand in the source tree.
 | `layout/Applications/GoldenNuggetMobile.app/Localizable.xcstrings` | Every string the app itself displays. Keys are the English source text. |
 | `layout/Applications/GoldenNuggetMobile.app/InfoPlist.xcstrings` | `NSLocalNetworkUsageDescription` and `UTTypeDescription`. Keys are the plist keys. |
 | `scripts/sync-localizations.py` | Merges compiler-extracted keys into `Localizable.xcstrings`; `--check` is the CI guard. |
-| `scripts/compile-localizations.py` | Compiles the catalogs to `<lang>.lproj` for the xtool build (Linux-safe). |
 | `docs/localization.md` | This file. |
 
 `GoldenNuggetMobile.xcodeproj` is generated: the catalogs are listed in
-`project.yml`, and Xcode compiles them itself. The xtool path cannot compile a
-catalog, so `scripts/build-ipa-xtool.sh` runs `compile-localizations.py` first
-and `xtool.yml` ships each generated `<lang>.lproj` directory.
+`project.yml`, and Xcode compiles them itself at build time.
 
 ## How a string gets localized
 
@@ -79,22 +76,14 @@ came from.
    `xcstringstool` / by editing the JSON) and translate the entries.
 2. Add every new language to the Xcode project's known regions (Xcode does this
    when you add the language in the catalog editor).
-3. Add one line to `xtool.yml` for the generated directory:
-   ```yaml
-   - build/localizations/ru.lproj
-   ```
-   `scripts/compile-localizations.py` creates it on every xtool build.
-4. Run `python3 scripts/compile-localizations.py` and confirm the `.strings`
-   files it writes look right.
-5. Test in the simulator with **Product > Scheme > Edit Scheme > Run >
+3. Test in the simulator with **Product > Scheme > Edit Scheme > Run >
    Options > App Language**, or on device through **Settings > Apps >
    GoldenNugget > Language**. iOS exposes the per-app picker automatically
    once the bundle contains more than one localization.
 
-Plurals are stored as `variations.plural` in the catalog. On the Xcode path
-Xcode compiles them to `.stringsdict`; `compile-localizations.py` writes the
-same `.stringsdict` for xtool. Use the `one` / `few` / `many` / `other` cases
-that the target language needs.
+Plurals are stored as `variations.plural` in the catalog. Xcode compiles them to
+`.stringsdict`. Use the `one` / `few` / `many` / `other` cases that the target
+language needs.
 
 ## Adding or changing a string
 

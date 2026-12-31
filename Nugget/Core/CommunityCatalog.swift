@@ -201,10 +201,7 @@ enum CommunityCatalog {
         return try store(document, name: entry.name)
     }
     static func store(_ document: [String: Any], name: String) throws -> String {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
-        defer { try? FileManager.default.removeItem(at: file) }
-        try JSONSerialization.data(withJSONObject: document).write(to: file)
-        let result = GoldenNuggetPresets.importPreset(from: file, newName: name)
+        let result = GoldenNuggetPresets.store(document, name: name)
         guard result.0 else { throw CommunityError(result.1) }
         return result.1
     }
