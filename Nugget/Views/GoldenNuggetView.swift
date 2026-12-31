@@ -1582,7 +1582,9 @@ struct GoldenNuggetView: View {
     private func isDeviceRefusal(_ msg: String) -> Bool {
         msg.localizedCaseInsensitiveContains("MBErrorDomain")
             || msg.localizedCaseInsensitiveContains("Not enough space")
+            || msg.localizedCaseInsensitiveContains("Not enough free disk space")
             || msg.localizedCaseInsensitiveContains("Disable Find My and try again")
+            || msg.localizedCaseInsensitiveContains("This iOS build no longer lets Hotd0g")
     }
 
     /// Find My / FMIP refusal detected from the restore error.
