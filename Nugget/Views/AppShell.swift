@@ -366,7 +366,9 @@ struct RootView: View {
     ///
     /// `.prominentDetail` is what makes the sidebar start out of the way. The
     /// binding alone did not: `.detailOnly` is only the *preference*, and the
-    /// style decides what is presented at launch.
+    /// style decides what is presented at launch. That makes the detail column's
+    /// navigation bar load-bearing: the system's `sidebarToggle` lives there, so
+    /// `GoldenNuggetView` must keep its bar visible at regular width too.
     @ViewBuilder
     private var regularShell: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {

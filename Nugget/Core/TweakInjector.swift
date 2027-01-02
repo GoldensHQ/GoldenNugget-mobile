@@ -221,6 +221,9 @@ enum TweakInjector {
         var fileRows = 0
         var dirRows = 0
         var unverified: Set<String> = []
+        // Collect rows and write them in one transaction at the end. Payload
+        // files still land as they are built; only the database commits move.
+        var pendingRows: [ManifestStore.UpsertRow] = []
 
         for payload in payloads {
             let profile = TweakRowProfile.forDomain(payload.domain)
@@ -257,8 +260,9 @@ enum TweakInjector {
 
                 if isFile, let native = preservedFileMetadata[payload.domain + "/" + row.path] {
                     let blob = try patchMBFileContents(native, contents: bytes)
-                    try store.upsert(fileID: rowID, domain: payload.domain,
-                                     relativePath: row.path, flags: row.flags, blob: blob)
+                    pendingRows.append(ManifestStore.UpsertRow(
+                        fileID: rowID, domain: payload.domain,
+                        relativePath: row.path, flags: row.flags, blob: blob))
                     continue
                 }
 
@@ -285,10 +289,12 @@ enum TweakInjector {
                     // behind `TweakRowProfile` (and the same rule the injector
                     // for the shipping classes already follows).
                     extendedAttributes: isFile ? fileException : nil)
-                try store.upsert(fileID: rowID, domain: payload.domain,
-                                 relativePath: row.path, flags: row.flags, blob: blob)
+                pendingRows.append(ManifestStore.UpsertRow(
+                    fileID: rowID, domain: payload.domain,
+                    relativePath: row.path, flags: row.flags, blob: blob))
             }
         }
+        try store.upsertBatch(pendingRows)
 
         return Report(files: fileRows, dirRows: dirRows,
                       unverifiedDomains: unverified.sorted())

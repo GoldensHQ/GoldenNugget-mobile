@@ -116,37 +116,74 @@ struct ManifestStore {
 
     // MARK: - Writing rows
 
+    /// One row queued for `upsertBatch`.
+    struct UpsertRow {
+        let fileID: String
+        let domain: String
+        let relativePath: String
+        let flags: Int32
+        let blob: Data
+    }
+
     /// Insert (or replace) one file row.
     func upsert(fileID: String, domain: String, relativePath: String,
                 flags: Int32, blob: Data) throws {
+        try upsertBatch([UpsertRow(fileID: fileID, domain: domain,
+                                   relativePath: relativePath, flags: flags, blob: blob)])
+    }
+
+    /// Insert (or replace) many rows in one transaction on one connection.
+    ///
+    /// The tweak injector writes a row for every directory component and file;
+    /// doing that through `upsert` opened the database and committed a
+    /// transaction per row, so an apply paid hundreds of fsyncs on the device.
+    /// One BEGIN/COMMIT keeps the same all-or-nothing result without the cost.
+    func upsertBatch(_ rows: [UpsertRow]) throws {
+        guard !rows.isEmpty else { return }
         let db = try open()
         defer { sqlite3_close(db) }
+
+        guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else {
+            throw GoldenNuggetError("Manifest.db: could not begin a transaction")
+        }
+        var committed = false
+        defer {
+            if !committed { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) }
+        }
 
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, ManifestSchema.insertOrReplaceRow, -1, &stmt, nil) == SQLITE_OK,
               let stmt else {
-            throw GoldenNuggetError("Manifest.db: failed to prepare INSERT for \(domain)/\(relativePath)")
+            throw GoldenNuggetError("Manifest.db: failed to prepare INSERT batch")
         }
         defer { sqlite3_finalize(stmt) }
 
-        fileID.withCString { cID in
-            domain.withCString { cDom in
-                relativePath.withCString { cRel in
-                    sqlite3_bind_text(stmt, 1, cID, -1, ManifestSchema.transient)
-                    sqlite3_bind_text(stmt, 2, cDom, -1, ManifestSchema.transient)
-                    sqlite3_bind_text(stmt, 3, cRel, -1, ManifestSchema.transient)
-                    sqlite3_bind_int(stmt, 4, flags)
-                    _ = blob.withUnsafeBytes { ptr in
-                        sqlite3_bind_blob(stmt, 5, ptr.baseAddress, Int32(blob.count),
-                                          ManifestSchema.transient)
+        for row in rows {
+            sqlite3_reset(stmt)
+            sqlite3_clear_bindings(stmt)
+            row.fileID.withCString { cID in
+                row.domain.withCString { cDom in
+                    row.relativePath.withCString { cRel in
+                        sqlite3_bind_text(stmt, 1, cID, -1, ManifestSchema.transient)
+                        sqlite3_bind_text(stmt, 2, cDom, -1, ManifestSchema.transient)
+                        sqlite3_bind_text(stmt, 3, cRel, -1, ManifestSchema.transient)
+                        sqlite3_bind_int(stmt, 4, row.flags)
+                        _ = row.blob.withUnsafeBytes { ptr in
+                            sqlite3_bind_blob(stmt, 5, ptr.baseAddress, Int32(row.blob.count),
+                                              ManifestSchema.transient)
+                        }
                     }
                 }
             }
+            let rc = sqlite3_step(stmt)
+            guard rc == SQLITE_DONE else {
+                throw GoldenNuggetError("Manifest.db: INSERT for \(row.domain)/\(row.relativePath) failed with code \(rc)")
+            }
         }
-        let rc = sqlite3_step(stmt)
-        guard rc == SQLITE_DONE else {
-            throw GoldenNuggetError("Manifest.db: INSERT for \(domain)/\(relativePath) failed with code \(rc)")
+        guard sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
+            throw GoldenNuggetError("Manifest.db: COMMIT failed for \(rows.count) row(s)")
         }
+        committed = true
     }
 
     // MARK: - Reading rows

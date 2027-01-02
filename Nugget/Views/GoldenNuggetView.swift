@@ -56,9 +56,6 @@ struct GoldenNuggetView: View {
     /// and the Connection section shows this in place of silently pretending no
     /// file exists.
     @State private var pairingRepairReason: String?
-    /// Whether the sidebar is a column of its own or a stack behind the detail —
-    /// see `navBarVisibility`.
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// Page-switching action from the shell. Used by the Media card: the Media
     /// page is a tab of its own, so pushing it into this page's stack would show
     /// a second copy while the tab bar still pointed at Home.
@@ -283,15 +280,14 @@ struct GoldenNuggetView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("GoldenNugget")
         .navigationBarTitleDisplayMode(.inline)
-        // The home page carries its own logo header, so the platform bar would be
-        // a second, empty one.  Hiding it *here* — not on the pushed page — keeps
-        // the Tweaks page's bar, and with it the interactive swipe-back gesture,
-        // exactly as the reference's `IOSNavBar` has them.
-        //
-        // Except when the split view is collapsed (`.compact`: Slide Over, a
-        // third of the screen): there the same bar is the **only** way back to
-        // the sidebar, and hiding it would strand the user on this page.
-        .toolbar(navBarVisibility, for: .navigationBar)
+        // The home page carries its own logo header, so this bar looks like a
+        // redundant second header — but it is the only place the system puts
+        // controls that matter: in a compact width it carries back/title context,
+        // and on an iPad it carries the `sidebarToggle` for the collapsed sidebar
+        // (`.prominentDetail` starts with the sidebar out of the way, and a
+        // sidebar selection sets `.detailOnly`). Hiding this bar stranded iPad
+        // users on Home with no visible way to reach any other section.
+        .toolbar(.automatic, for: .navigationBar)
         // Owned here, next to the selection itself, rather than inside one of the
         // pages that can change it. It was on TweaksView, which made persistence
         // depend on navigation: a daemon switched on the Daemons page changed the
@@ -459,14 +455,6 @@ struct GoldenNuggetView: View {
     }
 
     // MARK: - Sections
-
-    /// `.hidden` in a regular width, where the sidebar is already on screen;
-    /// `.automatic` in a compact one, where the bar carries the control that
-    /// reveals it.
-    private var navBarVisibility: Visibility {
-        horizontalSizeClass == .compact ? .automatic : .hidden
-    }
-
 
     /// `home.py`'s header row: logo, title, and the device line under it.
     ///

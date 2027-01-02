@@ -388,6 +388,38 @@ extension ProtectiveBackup {
         "DatabaseDomain": ["", "com.apple.xpc.launchd"],
     ]
 
+    /// Whole-domain matches for the upload keep-set. Kept as one static list
+    /// instead of an array literal inside the per-file predicate.
+    private static let fullDomains = [
+        "SystemPreferencesDomain", "MessagesDomain", "AddressBookDomain", "KeyboardDomain",
+    ]
+
+    /// Home/raw-tree prefixes. Precomputed once: the filter runs for every file
+    /// the device offers (tens of thousands per backup), and building this list
+    /// at each call was pure allocation churn.
+    private static let allHomePrefixes: [String] = appleIDPrefixes
+        + springBoardPrefixes
+        + watchStatePrefixes
+        + keyboardPrefixes
+        + controlCenterPrefixes
+        + shortcutsPrefixes
+        + webClipsPrefixes
+        + webAppPrefixes
+        + webkitWebsiteDataPrefixes
+        + addressBookPrefixes
+        + permissionStatePrefixes
+
+    private static let homePrefixesWithoutPermissionState: [String] = appleIDPrefixes
+        + springBoardPrefixes
+        + watchStatePrefixes
+        + keyboardPrefixes
+        + controlCenterPrefixes
+        + shortcutsPrefixes
+        + webClipsPrefixes
+        + webAppPrefixes
+        + webkitWebsiteDataPrefixes
+        + addressBookPrefixes
+
     /// Returns true if a device-side backup upload name belongs to the protective
     /// keep-set. Photos/videos are excluded from protective mobilebackup2 because
     /// `PhotoMediaBackup` owns them through `PHPhotoLibrary`.
@@ -401,7 +433,7 @@ extension ProtectiveBackup {
 
         if isPreferenceUpload(name) { return true }
 
-        for domain in ["SystemPreferencesDomain", "MessagesDomain", "AddressBookDomain", "KeyboardDomain"] {
+        for domain in fullDomains {
             if domainMatch(name, domain) { return true }
         }
         if treeMatch(name, "preferences") { return true }
@@ -411,17 +443,7 @@ extension ProtectiveBackup {
             return true
         }
 
-        let homePrefixes = appleIDPrefixes
-            + springBoardPrefixes
-            + watchStatePrefixes
-            + keyboardPrefixes
-            + controlCenterPrefixes
-            + shortcutsPrefixes
-            + webClipsPrefixes
-            + webAppPrefixes
-            + webkitWebsiteDataPrefixes
-            + addressBookPrefixes
-            + (includePermissionState ? permissionStatePrefixes : [])
+        let homePrefixes = includePermissionState ? allHomePrefixes : homePrefixesWithoutPermissionState
         for prefix in homePrefixes where pathMatch(name, prefix) { return true }
 
         if includePhotos {
@@ -435,14 +457,27 @@ extension ProtectiveBackup {
 
     /// Backup metadata files always preserved regardless of the keep-set.
     static func isMetadataFile(_ name: String) -> Bool {
-        let base = name.split(separator: "/").last.map(String.init) ?? name
-        return ["Info.plist", "Manifest.plist", "Manifest.db",
-                "Manifest.db-shm", "Manifest.db-wal", "Status.plist"].contains(base)
+        let base = name.split(separator: "/").last ?? Substring(name)
+        switch base {
+        case "Info.plist", "Manifest.plist", "Manifest.db",
+             "Manifest.db-shm", "Manifest.db-wal", "Status.plist":
+            return true
+        default:
+            return false
+        }
     }
 
     private static func normDeviceName(_ deviceName: String) -> String {
-        deviceName.replacingOccurrences(of: "\\", with: "/")
-            .replacingOccurrences(of: "^/+", with: "", options: .regularExpression)
+        var name = deviceName
+        if name.contains("\\") {
+            name = name.replacingOccurrences(of: "\\", with: "/")
+        }
+        if name.hasPrefix("/") {
+            var start = name.startIndex
+            while start < name.endIndex, name[start] == "/" { start = name.index(after: start) }
+            name = String(name[start...])
+        }
+        return name
     }
 
     private static func domainMatch(_ name: String, _ domain: String) -> Bool {
@@ -482,7 +517,8 @@ extension ProtectiveBackup {
     }
 
     private static func isPreferenceFile(domain: String, relativePath: String) -> Bool {
-        let path = relativePath.hasPrefix("/") ? String(relativePath.dropFirst()) : relativePath
+        let path: Substring = relativePath.hasPrefix("/")
+            ? relativePath.dropFirst() : relativePath[...]
         if domain == "HomeDomain" {
             return path.hasPrefix("Library/Preferences/") && path.hasSuffix(".plist")
         }
@@ -502,21 +538,26 @@ extension ProtectiveBackup {
         preferenceParents[domain]?.contains(relativePath) ?? false
     }
 
+    private static let preferenceUploadDomains = [
+        "HomeDomain", "ManagedPreferencesDomain", "SystemPreferencesDomain", "DatabaseDomain",
+    ]
+
+    private static let preferenceUploadTrees: [(String, String, String)] = [
+        ("Library/Preferences/", "HomeDomain", "Library/Preferences/"),
+        ("Managed Preferences/", "ManagedPreferencesDomain", ""),
+        ("preferences/", "SystemPreferencesDomain", ""),
+        ("db/", "DatabaseDomain", ""),
+    ]
+
     private static func isPreferenceUpload(_ deviceName: String) -> Bool {
         let tree = stripIOS27Root(deviceName)
-        for domain in ["HomeDomain", "ManagedPreferencesDomain", "SystemPreferencesDomain", "DatabaseDomain"] {
+        for domain in preferenceUploadDomains {
             let prefix = domain + "/"
             if tree.hasPrefix(prefix) {
                 return isPreferenceFile(domain: domain, relativePath: String(tree.dropFirst(prefix.count)))
             }
         }
-        let mapped: [(String, String, String)] = [
-            ("Library/Preferences/", "HomeDomain", "Library/Preferences/"),
-            ("Managed Preferences/", "ManagedPreferencesDomain", ""),
-            ("preferences/", "SystemPreferencesDomain", ""),
-            ("db/", "DatabaseDomain", ""),
-        ]
-        for (prefix, domain, relativePrefix) in mapped where tree.hasPrefix(prefix) {
+        for (prefix, domain, relativePrefix) in preferenceUploadTrees where tree.hasPrefix(prefix) {
             return isPreferenceFile(domain: domain, relativePath: relativePrefix + String(tree.dropFirst(prefix.count)))
         }
         return false
@@ -540,8 +581,9 @@ extension ProtectiveBackup {
                                   includePhotos: Bool = false,
                                   includeKeychain: Bool = false,
                                   includePermissionState: Bool = true) -> Bool {
-        let filename = relativePath.split(separator: "/").last.map(String.init) ?? relativePath
-        if skipFiles.contains(filename) && !(includeKeychain && filename == "keychain-backup.plist") {
+        let filename = relativePath.split(separator: "/").last ?? Substring(relativePath)
+        if skipFiles.contains(where: { $0 == filename })
+            && !(includeKeychain && filename == "keychain-backup.plist") {
             return false
         }
         if isPreferenceFile(domain: domain, relativePath: relativePath) { return true }

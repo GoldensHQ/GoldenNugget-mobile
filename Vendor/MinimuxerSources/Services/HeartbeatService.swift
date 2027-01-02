@@ -97,20 +97,10 @@ final internal class HeartbeatService {
         var currentInterval: UInt64 = 1000
 
         while await state.running {
-            let tunnelPeerIp: String
             do {
-                tunnelPeerIp = try await self.endpoint.ip()
+                _ = try await self.endpoint.ip()
             } catch {
                 logIfNeeded("device IP unavailable", isVerbose: true)
-                lastBeatSuccessful = false
-                try? await Task.sleep(nanoseconds: MinimuxerConstants.heartbeatSleepNs)
-                continue
-            }
-            
-            // verify tunnel/device reachability first
-            let targetPort = self.gateway.servicePort
-            if !NetworkUtils.testTCP(ip: tunnelPeerIp, port: targetPort) {
-                logIfNeeded("device IP not reachable, waiting...", isVerbose: true)
                 lastBeatSuccessful = false
                 try? await Task.sleep(nanoseconds: MinimuxerConstants.heartbeatSleepNs)
                 continue

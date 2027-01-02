@@ -177,9 +177,11 @@ Three non-obvious constraints to check against when changing that file:
    The home page's `@State` dies together with the detail page when it is replaced: a user who selects 40 tweaks,
    taps Daemons and comes back finds everything empty. `didAutoStart` is the same story — it guards a
    process-level singleton (the lock in `startMinimuxer` only blocks concurrency), yet the flag dies with the view.
-3. **The home page's nav bar is hidden only at regular width.** The reference's home has no nav bar, but in a narrow
-   window **that bar is the page's only title/back context**, and hiding it leaves a bare list under the tab bar. So
-   `navBarVisibility` forks on `horizontalSizeClass`: keep it in compact, hide it in regular.
+3. **The home page keeps its nav bar at both widths.** The reference's home has no nav bar, but the bar is
+   load-bearing on both platforms: in a compact window it is the page's only title/back context, and at regular width
+   `.prominentDetail` starts with the sidebar hidden, so the bar is where the system's `sidebarToggle` lives. Hiding it
+   on the iPad strands the user on Home with no visible way to open the sidebar (a sidebar tap also sets `.detailOnly`,
+   which removes the overlay edge-swipe).
 
 The sidebar uses the platform's own row style, and the tab bar the platform's own `TabView`, so both follow the
 system's Liquid Glass treatment, the user's text size and the dark/light palette. Destination routing lives in one

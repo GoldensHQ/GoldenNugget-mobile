@@ -7,9 +7,27 @@ import Foundation
 enum ClashMiProfile {
     static let fileName = "GoldenNugget-Loopback.yaml"
 
-    /// Public raw link to the profile stored in this repository. The setup
-    /// guide copies it so the user can add it in Clash Mi as a remote profile.
+    /// Public raw link to the profile stored in this repository, for manual
+    /// import (My Profiles → Import from URL) and as the target of `installURL`.
     static let rawURL = URL(string: "https://raw.githubusercontent.com/GoldensHQ/GoldenNugget-mobile/refs/heads/main/GoldenNugget-Loopback.yaml")!
+
+    /// Clash Mi's `install-config` deep link: opens the "add profile" screen
+    /// with `rawURL` and the profile name filled in, so the user does not have
+    /// to copy and paste the link. The URL's `:` and `/` must be percent-encoded
+    /// in the `url` query value; `URLComponents.url` leaves those unescaped
+    /// (they are legal in a query), so the value is encoded explicitly with
+    /// `percentEncodedQueryItems`.
+    static let installURL: URL = {
+        var components = URLComponents()
+        components.scheme = "clashmi"
+        components.host = "install-config"
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        components.percentEncodedQueryItems = [
+            URLQueryItem(name: "url", value: rawURL.absoluteString.addingPercentEncoding(withAllowedCharacters: allowed)),
+            URLQueryItem(name: "name", value: fileName.addingPercentEncoding(withAllowedCharacters: allowed))
+        ]
+        return components.url!
+    }()
 
     static func fileURL() -> URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

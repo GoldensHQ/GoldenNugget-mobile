@@ -36,7 +36,10 @@ struct FirstRunView: View {
     @State private var pairingRepairReason = PairingRecord.repairReasonOnDisk()
     @State private var showPairingImporter = false
     @State private var errorText: String?
-    @State private var profileCopied = false
+    /// Feedback after invoking Clash Mi's `install-config` deep link: the note
+    /// distinguishes "go confirm in Clash Mi" from "Clash Mi isn't installed".
+    @State private var profileInstallNote: String?
+    @State private var profileInstallFailed = false
     /// The slide number, swiped by the user or animated to by a step-card tap.
     @State private var page = 0
     /// The last slide's index; `Finish` and `Skip` live below it.
@@ -262,18 +265,17 @@ struct FirstRunView: View {
         SlideLayout(
             art: { FirstRunTunnelArt(ready: tunnel.isReady, active: page == 1) },
             title: "1 · Tunnel",
-            subtitle: "Install Clash Mi, copy the profile link below and add it in Clash Mi, and leave it on — every connection needs it.")
+            subtitle: "Install Clash Mi, add the loopback profile below and leave it on — every connection needs it.")
         {
             VStack(alignment: .leading, spacing: 12) {
                 statusPill(done: tunnel.isReady, working: tunnel == .peerUnreachable,
                            text: tunnel.shortText)
-                NativeNote("Copy the profile link, then add it in Clash Mi (My Profiles → Import from URL).")
+                NativeNote("Add the profile directly in Clash Mi (or paste the link there: My Profiles → Import from URL).")
                 HStack(spacing: 10) {
                     Button {
-                        UIPasteboard.general.string = ClashMiProfile.rawURL.absoluteString
-                        profileCopied = true
+                        openClashMiProfile()
                     } label: {
-                        Label("Copy profile link", systemImage: "doc.on.doc")
+                        Label("Add to Clash Mi", systemImage: "square.and.arrow.down")
                     }
                     .buttonStyle(.bordered)
                     Button {
@@ -283,8 +285,12 @@ struct FirstRunView: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                if profileCopied {
-                    NativeNote("Link copied — add it in Clash Mi: My Profiles → Import from URL.")
+                if let profileInstallNote {
+                    NativeNote(profileInstallNote)
+                }
+                if profileInstallFailed {
+                    Link("Download Clash Mi", destination: URL(string: "https://apps.apple.com/app/clash-mi/id6744321968")!)
+                        .font(.footnote)
                 }
                 if tunnel == .interfaceMissing {
                     NativeNote(String(localized: "No tunnel interface found — connect Clash Mi (or another loopback VPN) and try again."))
@@ -523,6 +529,20 @@ struct FirstRunView: View {
     private func skip() {
         firstRun.complete(reason: "skipped by the user")
         onClose?()
+    }
+
+    /// Hand the loopback profile to Clash Mi through its `install-config` URL
+    /// scheme, so the user confirms one import instead of copying and pasting
+    /// the raw link into My Profiles. iOS can open a custom scheme without
+    /// `LSApplicationQueriesSchemes`; the completion tells us whether Clash Mi
+    /// is actually installed so the slide can offer the App Store link.
+    private func openClashMiProfile() {
+        UIApplication.shared.open(ClashMiProfile.installURL, options: [:]) { opened in
+            profileInstallFailed = !opened
+            profileInstallNote = opened
+                ? String(localized: "Clash Mi opened — tap Add, then turn on its VPN.")
+                : String(localized: "Clash Mi isn't installed yet — install it first, then tap Add to Clash Mi.")
+        }
     }
 
     /// Fill the tunnel step's state, off the main actor.

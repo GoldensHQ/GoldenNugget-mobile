@@ -189,6 +189,11 @@ enum PhotoMediaBackup {
         var alreadyStored = 0
         var skippedCloudOnly = 0
         var bytes: Int64 = 0
+        // Re-querying the volume for every single asset is a statfs per photo.
+        // Remember the last reading, subtract what this run has written since,
+        // and ask again once the estimate nears the floor or 64 MB has moved.
+        var freeAtCheck: Int64 = -1
+        var writtenSinceCheck: Int64 = 0
 
         for asset in library {
             let relative = relativePath(for: asset)
@@ -211,9 +216,15 @@ enum PhotoMediaBackup {
             // another export when it is nearly full. A zero reading means the
             // volume query was unavailable, not that the disk is full, so it is
             // treated as unknown rather than aborting the backup.
-            let free = containerFreeBytes()
-            if free > 0, free < 256 * 1024 * 1024 {
-                throw GoldenNuggetError("Photos: less than 256 MB free in the app container — backup stopped.")
+            if freeAtCheck < 0
+                || writtenSinceCheck >= 64 * 1024 * 1024
+                || (freeAtCheck > 0 && freeAtCheck - writtenSinceCheck < 256 * 1024 * 1024) {
+                let free = containerFreeBytes()
+                freeAtCheck = free
+                writtenSinceCheck = 0
+                if free > 0, free < 256 * 1024 * 1024 {
+                    throw GoldenNuggetError("Photos: less than 256 MB free in the app container — backup stopped.")
+                }
             }
 
             try FileManager.default.createDirectory(
@@ -264,6 +275,7 @@ enum PhotoMediaBackup {
             }
             added += 1
             bytes += written
+            writtenSinceCheck += written
             onProgress("Photos: \(asset.filename) — "
                 + ByteCountFormatter.string(fromByteCount: written, countStyle: .file))
             // A cancelled apply must not throw away the files already copied:

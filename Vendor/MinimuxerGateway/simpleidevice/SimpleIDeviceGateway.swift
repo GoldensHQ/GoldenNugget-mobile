@@ -734,6 +734,14 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
         }
     }
 
+    /// True when a stat's `mode` leaves symlink possible. `st_mode` carries
+    /// the file type bits (`S_IFMT`); when it does not (or stat failed), keep
+    /// the old behaviour and ask for the link target.
+    private static func mayBeSymlink(_ mode: UInt32?) -> Bool {
+        guard let mode, mode & 0o170000 != 0 else { return true }
+        return (mode & 0o170000) == 0o120000
+    }
+
     public func afcList(path: String) async throws -> [AfcFsEntry] {
         try await withFFIDispatch(on: ffiQueue) {
             try self.verifyInitialized()
@@ -746,7 +754,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
                 if name == "." || name == ".." { continue }
                 let childPath = path == "/" ? "/\(name)" : "\(path)/\(name)"
                 let info = try? afc.stat(childPath)
-                let link = try? afc.linkTarget(childPath)
+                let link = Self.mayBeSymlink(info?.mode) ? try? afc.linkTarget(childPath) : nil
                 let modified: Date? = info.flatMap { entry in self.afcDate(fromRaw: Int64(entry.mtime)) }
                 result.append(AfcFsEntry(
                     path: childPath,
@@ -768,7 +776,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
             let afc = try device.afc()
             defer { afc.close() }
             let info = try afc.stat(path)
-            let link = try? afc.linkTarget(path)
+            let link = Self.mayBeSymlink(info.mode) ? try? afc.linkTarget(path) : nil
             let name = URL(fileURLWithPath: path).lastPathComponent
             return AfcFsEntry(
                 path: path,
@@ -992,7 +1000,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
                 if name == "." || name == ".." { continue }
                 let childPath = path == "/" ? "/\(name)" : "\(path)/\(name)"
                 let info = try? afc.stat(childPath)
-                let link = try? afc.linkTarget(childPath)
+                let link = Self.mayBeSymlink(info?.mode) ? try? afc.linkTarget(childPath) : nil
                 result.append(AfcFsEntry(
                     path: childPath,
                     name: name,
@@ -1013,7 +1021,7 @@ public final class SimpleIDeviceGateway: BaseDeviceGateway, @unchecked Sendable,
             let afc = try device.houseArrest(bundleID: bundleId, documents: false)
             defer { afc.close() }
             let info = try afc.stat(path)
-            let link = try? afc.linkTarget(path)
+            let link = Self.mayBeSymlink(info.mode) ? try? afc.linkTarget(path) : nil
             let name = URL(fileURLWithPath: path).lastPathComponent
             return AfcFsEntry(path: path, name: name.isEmpty ? path : name, isDirectory: info.isDir, size: Int64(info.size), modified: self.afcDate(fromRaw: Int64(info.mtime)), linkTarget: link)
         }
